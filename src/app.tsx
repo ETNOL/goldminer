@@ -1,51 +1,63 @@
 import * as React from 'react'
 import { GoldMarket } from './models/GoldMarket' 
+import { MainLoop } from './core/Mainloop'
+import { createStore } from 'redux'
+import { MarketContainer } from './components/marketContainer'
+import { Provider, connect } from 'react-redux'
+import * as numeral from 'numeral' 
+import reducers from './reducers'
+import MainloopProvider from './providers/MainloopProvider'
+
+let store = createStore(
+  reducers,
+  window['__REDUX_DEVTOOLS_EXTENSION__'] && window['__REDUX_DEVTOOLS_EXTENSION__']()
+)
 
 interface IState {
-  rawMaterial: number,
-  flakes: number,    
-  specks: number,
-  nuggets: number,
-  ask: number,
-  bid: number
 }
 
-export default class App extends React.Component<{}, IState> {
+class App extends React.Component<{}, IState> {
   goldMarket: GoldMarket
+  mainLoop: MainLoop
   constructor() {
     super()
-    this.goldMarket = new GoldMarket(1000, 1010)
-    this.state = {
-      rawMaterial: 0,
-      flakes: 0,    
-      specks: 0,
-      nuggets: 0,
-      ask: this.goldMarket.ask,
-      bid: this.goldMarket.bid
-    }
-    this.onPanClick = this.onPanClick.bind(this)
+
+    this.onStart = this.onStart.bind(this)
+    this.onStop = this.onStop.bind(this)
+    this.update = this.update.bind(this)
+    this.onCrash = this.onCrash.bind(this)
+    this.onSpike = this.onSpike.bind(this)
   }
+
+  update() { }
 
   render() {
     return (
-      <div>
-        <div>Raw Material: { this.state.rawMaterial }</div>
-        <div>Specks: { this.state.specks }</div>
-        <div>Flakes: { this.state.flakes }</div>
-        <div>Nuggets: { this.state.nuggets }</div>
-        <div>Ask: { this.state.ask }</div>
-        <div>Bid: { this.state.bid }</div>
-        <button onClick={ this.onPanClick }>Pan</button>
-      </div>
+      <Provider store={store}>
+        <MainloopProvider>
+          <MarketContainer />
+        </MainloopProvider>
+      </Provider>
     )
   }
 
-  onPanClick() {
-    this.goldMarket.tick()
-    this.setState({
-      specks: this.state.specks + 1,
-      ask: this.goldMarket.ask,
-      bid: this.goldMarket.bid,
-    })
+  onCrash() {
+   this.setState({ crash: 10 }) 
   }
+
+  onSpike() {
+   this.setState({ spike: 10 }) 
+  }
+
+
+  onStart() {
+    this.mainLoop.start() 
+  }
+
+  onStop() {
+    this.mainLoop.stop()
+  }
+
 }
+
+export default App
