@@ -1,122 +1,122 @@
-  // The amount of time (in milliseconds) to simulate each time update()
-  // runs. See `MainLoop.setSimulationTimestep()` for details.
-var simulationTimestep = 1000 / 60,
+// The amount of time (in milliseconds) to simulate each time update()
+// runs. See `MainLoop.setSimulationTimestep()` for details.
+let simulationTimestep = 1000 / 60
 
-    // The cumulative amount of in-app time that hasn't been simulated yet.
-    // See the comments inside animate() for details.
-    frameDelta = 0,
+// The cumulative amount of in-app time that hasn't been simulated yet.
+// See the comments inside animate() for details.
+let frameDelta = 0
 
-    // The timestamp in milliseconds of the last time the main loop was run.
-    // Used to compute the time elapsed between frames.
-    lastFrameTimeMs = 0,
+// The timestamp in milliseconds of the last time the main loop was run.
+// Used to compute the time elapsed between frames.
+let lastFrameTimeMs = 0
 
-    // An exponential moving average of the frames per second.
-    fps = 60,
+// An exponential moving average of the frames per second.
+let fps = 60
 
-    // A factor that affects how heavily to weight more recent seconds'
-    // performance when calculating the average frames per second. Valid values
-    // range from zero to one inclusive. Higher values result in weighting more
-    // recent seconds more heavily.
-    fpsAlpha = 0.9,
+// A factor that affects how heavily to weight more recent seconds'
+// performance when calculating the average frames per second. Valid values
+// range from zero to one inclusive. Higher values result in weighting more
+// recent seconds more heavily.
+let fpsAlpha = 0.9
 
-    // The minimum duration between updates to the frames-per-second estimate.
-    // Higher values increase accuracy, but result in slower updates.
-    fpsUpdateInterval = 1000,
+// The minimum duration between updates to the frames-per-second estimate.
+// Higher values increase accuracy, but result in slower updates.
+let fpsUpdateInterval = 1000
 
-    // The timestamp (in milliseconds) of the last time the `fps` moving
-    // average was updated.
-    lastFpsUpdate = 0,
+// The timestamp (in milliseconds) of the last time the `fps` moving
+// average was updated.
+let lastFpsUpdate = 0
 
-    // The number of frames delivered since the last time the `fps` moving
-    // average was updated (i.e. since `lastFpsUpdate`).
-    framesSinceLastFpsUpdate = 0,
+// The number of frames delivered since the last time the `fps` moving
+// average was updated (i.e. since `lastFpsUpdate`).
+let framesSinceLastFpsUpdate = 0
 
-    // The number of times update() is called in a given frame. This is only
-    // relevant inside of animate(), but a reference is held externally so that
-    // this variable is not marked for garbage collection every time the main
-    // loop runs.
-    numUpdateSteps = 0,
+// The number of times update() is called in a given frame. This is only
+// relevant inside of animate(), but a reference is held externally so that
+// this variable is not marked for garbage collection every time the main
+// loop runs.
+let numUpdateSteps = 0
 
-    // The minimum amount of time in milliseconds that must pass since the last
-    // frame was executed before another frame can be executed. The
-    // multiplicative inverse caps the FPS (the default of zero means there is
-    // no cap).
-    minFrameDelay = 0,
+// The minimum amount of time in milliseconds that must pass since the last
+// frame was executed before another frame can be executed. The
+// multiplicative inverse caps the FPS (the default of zero means there is
+// no cap).
+let minFrameDelay = 0
 
-    // Whether the main loop is running.
-    running = false,
+// Whether the main loop is running.
+let running = false
 
-    // `true` if `MainLoop.start()` has been called and the most recent time it
-    // was called has not been followed by a call to `MainLoop.stop()`. This is
-    // different than `running` because there is a delay of a few milliseconds
-    // after `MainLoop.start()` is called before the application is considered
-    // "running." This delay is due to waiting for the next frame.
-    started = false,
+// `true` if `MainLoop.start()` has been called and the most recent time it
+// was called has not been followed by a call to `MainLoop.stop()`. This is
+// different than `running` because there is a delay of a few milliseconds
+// after `MainLoop.start()` is called before the application is considered
+// "running." This delay is due to waiting for the next frame.
+let started = false
 
-    // Whether the simulation has fallen too far behind real time.
-    // Specifically, `panic` will be set to `true` if too many updates occur in
-    // one frame. This is only relevant inside of animate(), but a reference is
-    // held externally so that this variable is not marked for garbage
-    // collection every time the main loop runs.
-    panic = false,
+// Whether the simulation has fallen too far behind real time.
+// Specifically, `panic` will be set to `true` if too many updates occur in
+// one frame. This is only relevant inside of animate(), but a reference is
+// held externally so that this variable is not marked for garbage
+// collection every time the main loop runs.
+let panic = false
 
-    // The object most likely to have `requestAnimationFrame` attached is
-    // `window`, if it's available in this environment. Otherwise, fall back to
-    // the root context.
-    windowOrRoot = typeof window === 'object' ? window : root,
+// The object most likely to have `requestAnimationFrame` attached is
+// `window`, if it's available in this environment. Otherwise, fall back to
+// the root context.
+// let windowOrRoot = typeof window === 'object' ? window : root
 
-    // The function that runs the main loop. The unprefixed version of
-    // `window.requestAnimationFrame()` is available in all modern browsers
-    // now, but node.js doesn't have it, so fall back to timers. The polyfill
-    // is adapted from the MIT-licensed
-    // https://github.com/underscorediscovery/realtime-multiplayer-in-html5
-    requestAnimationFrame = windowOrRoot.requestAnimationFrame || (function() {
-        var lastTimestamp = Date.now(),
-            now,
-            timeout;
-        return function(callback) {
-            now = Date.now();
-            // The next frame should run no sooner than the simulation allows,
-            // but as soon as possible if the current frame has already taken
-            // more time to run than is simulated in one timestep.
-            timeout = Math.max(0, simulationTimestep - (now - lastTimestamp));
-            lastTimestamp = now + timeout;
-            return setTimeout(function() {
-                callback(now + timeout);
-            }, timeout);
-        };
-    })(),
+// // The function that runs the main loop. The unprefixed version of
+// // `window.requestAnimationFrame()` is available in all modern browsers
+// // now, but node.js doesn't have it, so fall back to timers. The polyfill
+// // is adapted from the MIT-licensed
+// // https://github.com/underscorediscovery/realtime-multiplayer-in-html5
+// let requestAnimationFrame = windowOrRoot.requestAnimationFrame || (function() {
+//     var lastTimestamp = Date.now(),
+//         now,
+//         timeout
+//     return function(callback) {
+//         now = Date.now();
+//         // The next frame should run no sooner than the simulation allows,
+//         // but as soon as possible if the current frame has already taken
+//         // more time to run than is simulated in one timestep.
+//         timeout = Math.max(0, simulationTimestep - (now - lastTimestamp));
+//         lastTimestamp = now + timeout;
+//         return setTimeout(function() {
+//             callback(now + timeout);
+//         }, timeout);
+//     }
+// })()
 
-    // The function that stops the main loop. The unprefixed version of
-    // `window.cancelAnimationFrame()` is available in all modern browsers now,
-    // but node.js doesn't have it, so fall back to timers.
-    cancelAnimationFrame = windowOrRoot.cancelAnimationFrame || clearTimeout,
+// The function that stops the main loop. The unprefixed version of
+// `window.cancelAnimationFrame()` is available in all modern browsers now,
+// but node.js doesn't have it, so fall back to timers.
+// let cancelAnimationFrame = windowOrRoot.cancelAnimationFrame || clearTimeout
 
-    // In all major browsers, replacing non-specified functions with NOOPs
-    // seems to be as fast or slightly faster than using conditions to only
-    // call the functions if they are specified. This is probably due to empty
-    // functions being optimized away. http://jsperf.com/noop-vs-condition
-    NOOP = function() {},
+// In all major browsers, replacing non-specified functions with NOOPs
+// seems to be as fast or slightly faster than using conditions to only
+// call the functions if they are specified. This is probably due to empty
+// functions being optimized away. http://jsperf.com/noop-vs-condition
+const NOOP = function() {}
 
-    // A function that runs at the beginning of the main loop.
-    // See `MainLoop.setBegin()` for details.
-    begin = NOOP,
+// A function that runs at the beginning of the main loop.
+// See `MainLoop.setBegin()` for details.
+let begin: Function = NOOP
 
-    // A function that runs updates (i.e. AI and physics).
-    // See `MainLoop.setUpdate()` for details.
-    update = NOOP,
+// A function that runs updates (i.e. AI and physics).
+// See `MainLoop.setUpdate()` for details.
+let update: Function = NOOP
 
-    // A function that draws things on the screen.
-    // See `MainLoop.setDraw()` for details.
-    draw = NOOP,
+// A function that draws things on the screen.
+// See `MainLoop.setDraw()` for details.
+let draw: Function = NOOP
 
-    // A function that runs at the end of the main loop.
-    // See `MainLoop.setEnd()` for details.
-    end = NOOP,
+// A function that runs at the end of the main loop.
+// See `MainLoop.setEnd()` for details.
+let end: Function = NOOP
 
-    // The ID of the currently executing frame. Used to cancel frames when
-    // stopping the loop.
-    rafHandle;
+// The ID of the currently executing frame. Used to cancel frames when
+// stopping the loop.
+let rafHandle: number
 
 /**
  * Manages the main loop that runs updates and rendering.
@@ -144,7 +144,7 @@ var simulationTimestep = 1000 / 60,
  *
  * @class MainLoop
  */
-root.MainLoop = {
+export class  MainLoop {
     /**
      * Gets how many milliseconds should be simulated by every run of update().
      *
@@ -154,9 +154,9 @@ root.MainLoop = {
      *   The number of milliseconds that should be simulated by every run of
      *   {@link #setUpdate update}().
      */
-    getSimulationTimestep: function() {
-        return simulationTimestep;
-    },
+    getSimulationTimestep () : number {
+        return simulationTimestep
+    }
 
     /**
      * Sets how many milliseconds should be simulated by every run of update().
@@ -200,10 +200,10 @@ root.MainLoop = {
      *   The number of milliseconds that should be simulated by every run of
      *   {@link #setUpdate update}().
      */
-    setSimulationTimestep: function(timestep) {
-        simulationTimestep = timestep;
-        return this;
-    },
+    setSimulationTimestep (timestep: number) {
+        simulationTimestep = timestep
+        return this
+    }
 
     /**
      * Returns the exponential moving average of the frames per second.
@@ -211,9 +211,9 @@ root.MainLoop = {
      * @return {Number}
      *   The exponential moving average of the frames per second.
      */
-    getFPS: function() {
-        return fps;
-    },
+    getFPS (): number {
+        return fps
+    }
 
     /**
      * Gets the maximum frame rate.
@@ -226,9 +226,9 @@ root.MainLoop = {
      * @return {Number}
      *   The maximum number of frames per second allowed.
      */
-    getMaxAllowedFPS: function() {
-        return 1000 / minFrameDelay;
-    },
+    getMaxAllowedFPS (): number {
+        return 1000 / minFrameDelay 
+    }
 
     /**
      * Sets a maximum frame rate.
@@ -245,19 +245,19 @@ root.MainLoop = {
      *
      * @chainable
      */
-    setMaxAllowedFPS: function(fps) {
+    setMaxAllowedFPS (fps: number): MainLoop {
         if (typeof fps === 'undefined') {
             fps = Infinity;
         }
         if (fps === 0) {
-            this.stop();
+            this.stop()
         }
         else {
             // Dividing by Infinity returns zero.
             minFrameDelay = 1000 / fps;
         }
         return this;
-    },
+    }
 
     /**
      * Reset the amount of time that has not yet been simulated to zero.
@@ -280,11 +280,11 @@ root.MainLoop = {
      *   been simulated, but is being discarded as a result of calling this
      *   function.
      */
-    resetFrameDelta: function() {
-        var oldFrameDelta = frameDelta;
-        frameDelta = 0;
-        return oldFrameDelta;
-    },
+    resetFrameDelta () : number {
+        const oldFrameDelta = frameDelta
+        frameDelta = 0
+        return oldFrameDelta
+    }
 
     /**
      * Sets the function that runs at the beginning of the main loop.
@@ -316,10 +316,10 @@ root.MainLoop = {
      *   The total elapsed time that has not yet been simulated, in
      *   milliseconds.
      */
-    setBegin: function(fun) {
+    setBegin (fun: Function) : MainLoop {
         begin = fun || begin;
-        return this;
-    },
+        return this
+    }
 
     /**
      * Sets the function that runs updates (e.g. AI and physics).
@@ -372,10 +372,10 @@ root.MainLoop = {
      *   updates. The timestep is the same as that returned by
      *   `MainLoop.getSimulationTimestep()`.
      */
-    setUpdate: function(fun) {
-        update = fun || update;
-        return this;
-    },
+    setUpdate (fun: Function) : MainLoop {
+        update = fun || update
+        return this
+    }
 
     /**
      * Sets the function that draws things on the screen.
@@ -411,10 +411,10 @@ root.MainLoop = {
      *   by the amount of time that will be simulated the next time update()
      *   runs. Useful for interpolating frames.
      */
-    setDraw: function(fun) {
-        draw = fun || draw;
-        return this;
-    },
+    setDraw (fun: Function) : MainLoop {
+        draw = fun || draw
+        return this
+    }
 
     /**
      * Sets the function that runs at the end of the main loop.
@@ -465,11 +465,10 @@ root.MainLoop = {
      *   after a panic caused by a spiral of death, the same steps can be taken
      *   that are suggested above if the FPS drops too low.
      */
-    setEnd: function(fun) {
-        end = fun || end;
-        return this;
-    },
-
+    setEnd (fun: Function): MainLoop {
+        end = fun || end
+        return this
+    }
     /**
      * Starts the main loop.
      *
@@ -487,38 +486,38 @@ root.MainLoop = {
      *
      * See also `MainLoop.stop()`.
      */
-    start: function() {
-        if (!started) {
-            // Since the application doesn't start running immediately, track
-            // whether this function was called and use that to keep it from
-            // starting the main loop multiple times.
-            started = true;
+    start () : MainLoop {
+        if (started) { return this }
+        // Since the application doesn't start running immediately, track
+        // whether this function was called and use that to keep it from
+        // starting the main loop multiple times.
+        started = true
 
-            // In the main loop, draw() is called after update(), so if we
-            // entered the main loop immediately, we would never render the
-            // initial state before any updates occur. Instead, we run one
-            // frame where all we do is draw, and then start the main loop with
-            // the next frame.
-            rafHandle = requestAnimationFrame(function(timestamp) {
-                // Render the initial state before any updates occur.
-                draw(1);
+        // In the main loop, draw() is called after update(), so if we
+        // entered the main loop immediately, we would never render the
+        // initial state before any updates occur. Instead, we run one
+        // frame where all we do is draw, and then start the main loop with
+        // the next frame.
+        rafHandle = requestAnimationFrame(function(timestamp) {
+            // Render the initial state before any updates occur.
+            draw(1)
 
-                // The application isn't considered "running" until the
-                // application starts drawing.
-                running = true;
+            // The application isn't considered "running" until the
+            // application starts drawing.
+            running = true
 
-                // Reset variables that are used for tracking time so that we
-                // don't simulate time passed while the application was paused.
-                lastFrameTimeMs = timestamp;
-                lastFpsUpdate = timestamp;
-                framesSinceLastFpsUpdate = 0;
+            // Reset variables that are used for tracking time so that we
+            // don't simulate time passed while the application was paused.
+            lastFrameTimeMs = timestamp
+            lastFpsUpdate = timestamp
+            framesSinceLastFpsUpdate = 0
 
-                // Start the main loop.
-                rafHandle = requestAnimationFrame(animate);
-            });
-        }
-        return this;
-    },
+            // Start the main loop.
+            rafHandle = requestAnimationFrame(animate)
+        })
+
+    return this
+    }
 
     /**
      * Stops the main loop.
@@ -533,12 +532,12 @@ root.MainLoop = {
      *
      * See also `MainLoop.start()` and `MainLoop.isRunning()`.
      */
-    stop: function() {
-        running = false;
-        started = false;
-        cancelAnimationFrame(rafHandle);
-        return this;
-    },
+    stop (): MainLoop {
+        running = false
+        started = false
+        cancelAnimationFrame(rafHandle)
+        return this
+    }
 
     /**
      * Returns whether the main loop is currently running.
@@ -548,10 +547,10 @@ root.MainLoop = {
      * @return {Boolean}
      *   Whether the main loop is currently running.
      */
-    isRunning: function() {
-        return running;
-    },
-};
+    isRunning() : boolean {
+        return running
+    }
+}
 
 /**
  * The main loop that runs updates and rendering.
@@ -568,29 +567,27 @@ root.MainLoop = {
  *
  * @ignore
  */
-function animate(timestamp) {
+function animate(timestamp: number) {
     // Run the loop again the next time the browser is ready to render.
     // We set rafHandle immediately so that the next frame can be canceled
     // during the current frame.
-    rafHandle = requestAnimationFrame(animate);
+    rafHandle = requestAnimationFrame(animate)
 
     // Throttle the frame rate (if minFrameDelay is set to a non-zero value by
     // `MainLoop.setMaxAllowedFPS()`).
-    if (timestamp < lastFrameTimeMs + minFrameDelay) {
-        return;
-    }
+    if (timestamp < lastFrameTimeMs + minFrameDelay) { return }
 
     // frameDelta is the cumulative amount of in-app time that hasn't been
     // simulated yet. Add the time since the last frame. We need to track total
     // not-yet-simulated time (as opposed to just the time elapsed since the
     // last frame) because not all actually elapsed time is guaranteed to be
     // simulated each frame. See the comments below for details.
-    frameDelta += timestamp - lastFrameTimeMs;
-    lastFrameTimeMs = timestamp;
+    frameDelta += timestamp - lastFrameTimeMs
+    lastFrameTimeMs = timestamp
 
     // Run any updates that are not dependent on time in the simulation. See
     // `MainLoop.setBegin()` for additional details on how to use this.
-    begin(timestamp, frameDelta);
+    begin(timestamp, frameDelta)
 
     // Update the estimate of the frame rate, `fps`. Approximately every
     // second, the number of frames that occurred in that second are included
