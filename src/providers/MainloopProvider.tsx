@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { connect } from 'react-redux'
 import { MainLoop } from '../core/Mainloop'
-import { Types } from '../actions/Types' 
+import { Types } from 'Actions' 
 const mainLoop = new MainLoop()
 
 interface IState {}

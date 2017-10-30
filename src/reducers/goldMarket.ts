@@ -1,5 +1,5 @@
 import { GoldMarket } from '../models/GoldMarket'
-import { Types } from '../actions/Types'
+import { Types } from 'Actions'
 
 const market = new GoldMarket(100000, 100015)
 

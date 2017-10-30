@@ -1,4 +1,4 @@
-import { Types } from './Types'
+import { Types, IAction } from 'Actions'
 
 export const CrashMarket = (cycles?: number) : IAction => ({
 	type: Types.CrashMarket,
@@ -10,7 +10,3 @@ export const SpikeMarket = (cycles?: number) : IAction => ({
 	cycles
 }) 
 
-interface IAction {
-	type: Types
-	[key: string]: any
-}

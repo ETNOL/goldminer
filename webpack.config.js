@@ -26,8 +26,8 @@ const baseConfig = {
   },
   resolve: {
     alias: {
-      'Components': path.resolve(__dirname, 'src/components/index.ts'),
-      'Mixins': path.resolve(__dirname, 'src/components/mixins/index.ts')
+      'Actions': path.resolve(__dirname, 'src/actions/index.ts'),
+      'Components': path.resolve(__dirname, 'src/components/index.ts')
     },
     extensions: ['.js', '.jsx', '.ts', '.tsx'],
   },

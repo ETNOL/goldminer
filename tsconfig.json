@@ -16,7 +16,15 @@
     "allowJs": true,
     "outDir": "./build",
     "sourceMap": true,
-    "forceConsistentCasingInFileNames": true
+    "forceConsistentCasingInFileNames": true,
+    "paths": {
+      "@actions/*": [
+        "src/actions/*.ts"
+      ],
+      "@components": [
+        "src/components/index.ts"
+      ]
+    }
   },
   "exclude": [
     "node_modules",

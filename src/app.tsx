@@ -3,6 +3,7 @@ import { GoldMarket } from './models/GoldMarket'
 import { MainLoop } from './core/Mainloop'
 import { createStore } from 'redux'
 import { MarketContainer } from './components/marketContainer'
+import Panners from './components/Panning/Pan/PanContainer'
 import { Provider, connect } from 'react-redux'
 import * as numeral from 'numeral' 
 import reducers from './reducers'
@@ -36,6 +37,7 @@ class App extends React.Component<{}, IState> {
       <Provider store={store}>
         <MainloopProvider>
           <MarketContainer />
+          <Panners.Pan />
         </MainloopProvider>
       </Provider>
     )
