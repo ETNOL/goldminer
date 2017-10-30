@@ -1,13 +1,15 @@
 import * as React from 'react'
 import * as Chance from 'chance'
+import { ILandState } from 'reducers'
 const chance = new Chance()
 
 interface IProps {
   onPan(amt: number): void
+  land: ILandState
 }
 
 
-export const Pan = ({ onPan }: IProps) => {
+export const Pan = ({ onPan, land }: IProps) => {
 
   return (
     <div>
@@ -16,7 +18,8 @@ export const Pan = ({ onPan }: IProps) => {
   )
 
   function onPanClick () {
-    const amt = chance.natural({ min: 0, max: 3 })
+    const landYield = land.yield 
+    const amt = chance.natural({ min: 0, max: land.yield })
     onPan(amt)
   }
 }

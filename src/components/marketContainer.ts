@@ -6,9 +6,10 @@ import { Market } from './market'
 
 
 const mapStateToProps = (state: IStoreState) => ({
-   market: state.goldMarket,
+   market: state.market,
    gold: state.gold,
-   player: state.player
+   player: state.player,
+   land: state.land
 })
 
 const mapDispatchToProps = (dispatch) => ({

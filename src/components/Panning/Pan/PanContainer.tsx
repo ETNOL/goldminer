@@ -2,6 +2,7 @@ import * as React from 'react'
 import { connect } from 'react-redux'
 import { onPan } from 'Actions'
 import { Pan } from './Pan'
+import { IStoreState } from 'reducers';
 
 interface IProps {
   onPan(amt): void
@@ -9,7 +10,9 @@ interface IProps {
 
 interface IState {}
 
-const mapStateToProps = (state) => ({ })
+const mapStateToProps = (state: IStoreState) => ({
+  land: state.land
+ })
 
 const mapDispatchToProps = (dispatch) => ({
   onPan: (amt) => dispatch(onPan(amt))

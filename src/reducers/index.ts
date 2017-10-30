@@ -1,22 +1,28 @@
 import { combineReducers } from 'redux'
-import { goldMarket, IGoldMarketState } from './goldMarket'
+import { market, IMarketState } from './market'
 import { gold, IGoldState } from './gold'
 import { player, IPlayerState } from './player'
+import { land, ILandState } from './land'
+import { prospect, IProspectState } from './prospect'
 
 export interface IStoreState {
-    goldMarket: IGoldMarketState,
-    gold: IGoldState,
+    market: IMarketState
+    gold: IGoldState
     player: IPlayerState 
+    land: ILandState
+    prospect: IProspectState
 } 
 
 
 const rootReducer = combineReducers({
-    goldMarket,
+    market,
     gold,
-    player
+    player,
+    land,
+    prospect
 })
 
 export default rootReducer 
 
 
-export { IGoldState, IPlayerState, IGoldMarketState }
+export { IGoldState, IPlayerState, IMarketState, ILandState, IProspectState }
