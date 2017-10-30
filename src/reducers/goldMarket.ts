@@ -18,7 +18,7 @@ function goldMarket(state = initialState, action: { type: Types }) {
             const bid = market.bid
             return { ask, bid }
         case Types.CrashMarket:
-            market.crashMarket(50)
+            market.crashMarket()
             return state
         case Types.SpikeMarket:
             market.spikeMarket()
