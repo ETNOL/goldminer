@@ -1,0 +1,8 @@
+.market-bar {
+  display: table-row;
+  .block {
+    display: table-cell;
+    padding: 10px;
+    text-align: right;
+  }
+}

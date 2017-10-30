@@ -1,13 +1,15 @@
+import { IStoreState } from '../reducers'
 export interface IAction {
-	type: Types
-	[key: string]: any
+    type: Types
+    [key: string]: any
 }
 
 export enum Types {
     Update = 'Update',
     CrashMarket = 'Crash Market',
     SpikeMarket = 'Spike Market',
-    onPan = 'onPan'
+    onPan = 'onPan',
+    onSell = 'onSell'
 }
 
 export { onPan, IGoldAction } from './PanActions'
