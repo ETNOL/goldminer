@@ -1,0 +1,24 @@
+body, html {
+  padding: 0;
+  margin: 0;
+  font-family: 'Gill Sans', 'Gill Sans MT', Calibri, 'Trebuchet MS', sans-serif; 
+}
+
+.production {
+  display: flex;
+}
+
+.production-block {
+  .background {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+  }
+
+  position: relative;
+  flex: 1;
+  max-width: 20vw;
+  height: 90vh;
+  padding: 10px 20px;
+  border-right: 1px solid #333;
+}

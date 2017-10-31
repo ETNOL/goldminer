@@ -22,17 +22,13 @@ interface IProps {
 
 export const Market = ({land, market, gold, onCrash, onSpike, onSell, player }: IProps) => {
 	return (
-		<div className="market-bar">
+		<div className="top-bar">
 			<div className="block">
-				<div>Unprocessed Gold: { formatOunces(gold.unprocessed) } oz.</div>
-				<div>Processed Gold: { formatOunces(gold.processed) } oz.</div>
-				<div>Value: { formatCurrency(gold.unprocessed / 10000 * market.bid ) }</div>
 				<div>Cash: { player.cash }</div>
 			</div> 
 
 			<div className="block">
-				<div>Ask: { formatCurrency(market.ask) } / oz.</div> 
-				<div>Bid: { formatCurrency(market.bid) } / oz.</div>
+				<div>Market Price: { formatCurrency(market.ask) } / oz.</div> 
 			</div>
 
 			<div className="block">

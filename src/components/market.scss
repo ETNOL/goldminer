@@ -1,7 +1,11 @@
-.market-bar {
-  display: table-row;
+.top-bar {
+  display: block;
+  background: rgb(80, 80, 80);
+  color: white;
+  width: 100%;
+
   .block {
-    display: table-cell;
+    display: inline-block;
     padding: 10px;
     text-align: right;
   }

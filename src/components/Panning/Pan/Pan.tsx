@@ -4,7 +4,7 @@ import { ILandState } from 'reducers'
 const chance = new Chance()
 
 interface IProps {
-  onPan(amt: number): void
+  onPan(amt: number, landConsumed: number): void
   land: ILandState
 }
 
@@ -20,7 +20,7 @@ export const Pan = ({ onPan, land }: IProps) => {
   function onPanClick () {
     const landYield = land.yield 
     const amt = chance.natural({ min: 0, max: land.yield })
-    onPan(amt)
+    onPan(amt, 1)
   }
 }
 
