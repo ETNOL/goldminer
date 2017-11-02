@@ -19,7 +19,7 @@ class MainloopProvider extends React.Component<IProps, IState> {
 	}
 
 	render () {
-		return ( <div>{ this.props.children }</div> ) 
+		return ( <div></div> ) 
 	}
 
 	onUpdate () {

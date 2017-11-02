@@ -9,8 +9,8 @@ interface IProps {
 
 const backgroundStyles = (land: ILandState) => {
   return {
-    position: 'absolute' as 'absolute',
-    background: 'rgba(40, 80, 70, 0.4)',
+    backgroundImage: 'url(./assets/dirt_grass.png), url(./assets/dirt.png)',
+    backgroundRepeat: 'repeat-x,  repeat',
     height: `${land.yards / 100}%`,
     width: '100%'
   }
@@ -23,9 +23,10 @@ export class LandBlock extends React.Component<IProps, {}> {
 
     return (
       <div className="production-block">
-        <div className="background" style={ backgroundStyles(land) } />
         <div>Est. Land: {asYards(land.yards)} yds</div>
         <div>Est. Land Yield: {asCurrency(land.yield, 1)}/yd</div>
+        <div className="background" style={ backgroundStyles(land) } />
+        <div className="background sky-background" />
       </div>
     )
   }

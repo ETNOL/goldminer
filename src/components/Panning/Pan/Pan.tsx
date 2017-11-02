@@ -19,7 +19,7 @@ export const Pan = ({ onPan, land }: IProps) => {
 
   function onPanClick () {
     const landYield = land.yield 
-    const amt = chance.natural({ min: 0, max: land.yield })
+    const amt = chance.natural({ min: 0, max: land.yield * 2 })
     onPan(amt, 1)
   }
 }

@@ -37,13 +37,14 @@ class App extends React.Component<{}, IState> {
   render() {
     return (
       <Provider store={store}>
-        <MainloopProvider>
+        <div>
+          <MainloopProvider/>
           <MarketContainer />
           <div className="production">
             <LandBlock />
             <PanningBlock />
           </div>
-        </MainloopProvider>
+        </div>
       </Provider>
     )
   }
