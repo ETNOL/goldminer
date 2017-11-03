@@ -1,8 +1,8 @@
 import * as React from 'react'
 import { connect } from 'react-redux'
-import { IStoreState, IGoldState } from '../reducers'
-import { CrashMarket, SpikeMarket } from '../actions/MarketActions'
-import { Market } from './market'
+import { IStoreState, IGoldState } from 'reducers'
+import { CrashMarket, SpikeMarket } from 'Actions'
+import { Infobar } from './Infobar'
 
 
 const mapStateToProps = (state: IStoreState) => ({
@@ -18,4 +18,4 @@ const mapDispatchToProps = (dispatch) => ({
     onSell (gold: IGoldState) { void(0) }
 })
 
-export const MarketContainer = connect(mapStateToProps, mapDispatchToProps)(Market)
+export const InfobarContainer = connect(mapStateToProps, mapDispatchToProps)(Infobar)

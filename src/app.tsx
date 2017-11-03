@@ -2,7 +2,7 @@ import * as React from 'react'
 import { GoldMarket } from './models/GoldMarket' 
 import { MainLoop } from './core/Mainloop'
 import { createStore } from 'redux'
-import { MarketContainer } from './components/marketContainer'
+import { InfobarContainer } from './components/Infobar/InfobarContainer'
 import { PanningBlock } from './components/Panning/PanContainer'
 import { LandBlock } from './components/Land/LandContainer'
 import { Provider, connect } from 'react-redux'
@@ -39,7 +39,7 @@ class App extends React.Component<{}, IState> {
       <Provider store={store}>
         <div>
           <MainloopProvider/>
-          <MarketContainer />
+          <InfobarContainer />
           <div className="production">
             <LandBlock />
             <PanningBlock />

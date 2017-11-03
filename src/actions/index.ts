@@ -14,4 +14,6 @@ export enum Types {
     onSell = 'onSell'
 }
 
+export { CrashMarket, SpikeMarket } from './MarketActions'
+
 export { onPan, IGoldAction } from './PanActions'

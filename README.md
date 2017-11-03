@@ -32,3 +32,7 @@ Crushing - Produces processable material
 Sluicing - Produces small material & tailings
 Panning / Shaking - Seperates smaller material
 Smelting - Produces higher selling bars
+
+
+## Next TODOs
+Add an upgrades/actions menu to blocks

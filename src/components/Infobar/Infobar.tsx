@@ -7,7 +7,7 @@ import {
 	IPlayerState
 } from 'reducers'
 
-import './market.scss'
+import './Infobar.scss'
 
 interface IProps {
 	onCrash(): void 
@@ -20,9 +20,9 @@ interface IProps {
 	unlockedProcessing:  boolean
 }
 
-export const Market = ({land, market, gold, onCrash, onSpike, onSell, player }: IProps) => {
+export const Infobar = ({land, market, gold, onCrash, onSpike, onSell, player }: IProps) => {
 	return (
-		<div className="top-bar">
+		<div className="info-bar">
 			<div className="block">
 				<div>Cash: { player.cash }</div>
 			</div> 
@@ -37,9 +37,6 @@ export const Market = ({land, market, gold, onCrash, onSpike, onSell, player }: 
 		</div>
 	)
 
-	function onSellClick() {
-		onSell(gold)
-	} 
 }
 
 function formatCurrency(num: number, divisor: number = 100) {

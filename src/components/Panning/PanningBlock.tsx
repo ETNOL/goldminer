@@ -2,10 +2,15 @@ import * as React from 'react'
 import { Panners } from  './PanContainer'
 import { IGoldState, IMarketState } from 'reducers'
 import { asCurrency, asOunces } from '../../core/Format'
+import Block from '../Block/Block'
 
 interface IProps {
   gold: IGoldState
   market: IMarketState
+}
+
+interface IState {
+  menuOpen: boolean
 }
 
 const backgroundStyles = (gold: IGoldState) => {
@@ -16,12 +21,18 @@ const backgroundStyles = (gold: IGoldState) => {
   }
 }
 
-export class PanningBlock extends React.Component<IProps, {}> {
+export class PanningBlock extends Block<IProps, IState> {
+
+  constructor() {
+    super()
+    this.state = { menuOpen: false }
+  }
+
   render() {
     const { gold, market } = this.props
-
     return (
       <div className="production-block">
+        { this.renderMenu() }
         <div className="background" style={ backgroundStyles(gold) } />
 				<div>Unprocessed Gold: { asOunces(gold.unprocessed) } oz.</div>
 				<div>Processed Gold: { asCurrency(gold.processed) } oz.</div>
@@ -29,5 +40,9 @@ export class PanningBlock extends React.Component<IProps, {}> {
         <Panners.Pan />
       </div>
     )
+  }
+
+  renderMenuContents() {
+    return (<div />)
   }
 }
