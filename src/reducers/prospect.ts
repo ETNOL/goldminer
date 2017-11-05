@@ -1,6 +1,5 @@
-import { Types, IAction } from 'Actions'
+import { Types, IProspectAction } from 'Actions'
 export interface IProspectState {
-  prospectingAvailable: boolean
   isProspecting: boolean
   hasNewProspect: boolean
   newProspectYield: number
@@ -8,14 +7,13 @@ export interface IProspectState {
 }
 
 const initialState: IProspectState = {
-  prospectingAvailable: false,
   isProspecting: false,
   hasNewProspect: false,
   newProspectYards: null,
   newProspectYield: null
 }
 
-function prospect(state = initialState, action: IAction ) {
+function prospect(state = initialState, action: IProspectAction) {
   switch (action.type) {
     default: 
       return state

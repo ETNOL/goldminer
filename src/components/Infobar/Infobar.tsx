@@ -17,7 +17,6 @@ interface IProps {
 	gold: IGoldState
 	player: IPlayerState
 	land: ILandState
-	unlockedProcessing:  boolean
 }
 
 export const Infobar = ({land, market, gold, onCrash, onSpike, onSell, player }: IProps) => {

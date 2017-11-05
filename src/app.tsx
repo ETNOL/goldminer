@@ -4,7 +4,8 @@ import { MainLoop } from './core/Mainloop'
 import { createStore } from 'redux'
 import { InfobarContainer } from './components/Infobar/InfobarContainer'
 import { PanningBlock } from './components/Panning/PanContainer'
-import { LandBlock } from './components/Land/LandContainer'
+import { BuyMenu } from './components/BuyMenu/BuyMenuContainer'
+import LandBlock from './components/Land/LandBlock'
 import { Provider, connect } from 'react-redux'
 import * as numeral from 'numeral' 
 import reducers from './reducers'
@@ -44,6 +45,7 @@ class App extends React.Component<{}, IState> {
             <LandBlock />
             <PanningBlock />
           </div>
+          <BuyMenu />
         </div>
       </Provider>
     )

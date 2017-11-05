@@ -9,11 +9,13 @@ export enum Types {
     CrashMarket = 'Crash Market',
     SpikeMarket = 'Spike Market',
     onPan = 'onPan',
-    onProspect = 'onProspect',
+    onNewProspect = 'onNewProspect',
     onNewLand = 'onNewLand',
+    onPurchase = 'onPurchase',
     onSell = 'onSell'
 }
 
-export { CrashMarket, SpikeMarket } from './MarketActions'
-
-export { onPan, IGoldAction } from './PanActions'
+export * from './MarketActions'
+export * from './PanActions'
+export * from './ProspectActions'
+export * from './PurchaseActions'

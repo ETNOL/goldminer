@@ -1,12 +1,14 @@
 import * as React from 'react'
 import { Panners } from  './PanContainer'
-import { IGoldState, IMarketState } from 'reducers'
+import { IGoldState, IMarketState, ILandState } from 'reducers'
 import { asCurrency, asOunces } from '../../core/Format'
 import Block from '../Block/Block'
 
 interface IProps {
   gold: IGoldState
   market: IMarketState
+  land: ILandState
+  onPan(): void
 }
 
 interface IState {
