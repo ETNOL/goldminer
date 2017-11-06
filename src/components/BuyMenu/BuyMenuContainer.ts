@@ -2,7 +2,7 @@ import * as React from 'react'
 import { connect } from 'react-redux'
 import { onPurchase } from 'Actions'
 import { BuyMenu as buyMenu } from './BuyMenu'
-import { IStoreState, IMarketState, IGoldState, ILandState } from 'reducers'
+import { IStoreState, IPlayerState } from 'reducers'
 import { Purchasables, IPurchasable } from '../../core/purchasables'
 
 export interface IDispatch {
@@ -10,11 +10,13 @@ export interface IDispatch {
 }
 
 export interface IProps {
+  player: IPlayerState
   purchasables: Array<IPurchasable>  
 }
 
 const mapStateToProps = (state: IStoreState) : IProps => ({
-  purchasables: state.unpurchased 
+  purchasables: state.unpurchased,
+  player: state.player
 })
 
 const mapDispatchToProps = (dispatch) : IDispatch => ({
