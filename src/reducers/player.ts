@@ -1,4 +1,4 @@
-import { Types, IAction, IPurchasableAction } from 'Actions'
+import { Types, IAction, IPurchasableAction, IPlayerAction } from 'Actions'
 export interface IPlayerState {
   cash: number
 }
@@ -7,7 +7,9 @@ const initialState: IPlayerState = {
   cash: 0
 }
 
-function player(state = initialState, action: IAction & IPurchasableAction  ) {
+function player(
+  state = initialState, 
+  action: IAction & IPurchasableAction & IPlayerAction) : IPlayerState {
   switch (action.type) {
     case Types.onSell: 
       return { ...state, cash: state.cash + action.cash }

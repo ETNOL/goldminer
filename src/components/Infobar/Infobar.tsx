@@ -6,24 +6,24 @@ import {
 	IMarketState,
 	IPlayerState
 } from 'reducers'
+import { IDispatch, IProps } from './InfobarContainer'
+import { asCurrency } from '../../core/Format'
 
 import './Infobar.scss'
 
-interface IProps {
-	onCrash(): void 
-	onSpike(): void 
-	onSell(gold: IGoldState): void
-	market: IMarketState
-	gold: IGoldState
-	player: IPlayerState
-	land: ILandState
-}
 
-export const Infobar = ({land, market, gold, onCrash, onSpike, onSell, player }: IProps) => {
+
+export const Infobar = (props : IProps & IDispatch) => {
+	const { player, land, market  } = props
+
 	return (
 		<div className="info-bar">
 			<div className="block">
-				<div>Cash: { player.cash }</div>
+				<div>Cash: { asCurrency(player.cash) }</div>
+			</div> 
+
+			<div className="block">
+				<button onClick={onSell}>Sell Gold</button>
 			</div> 
 
 			<div className="block">
@@ -36,6 +36,10 @@ export const Infobar = ({land, market, gold, onCrash, onSpike, onSell, player }:
 		</div>
 	)
 
+	function onSell () {
+		const cash = props.market.ask * ( props.gold.unprocessed / 10000)
+		props.onSell(cash, props.gold.unprocessed) 
+	}
 }
 
 function formatCurrency(num: number, divisor: number = 100) {

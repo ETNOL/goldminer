@@ -18,4 +18,5 @@ export enum Types {
 export * from './MarketActions'
 export * from './PanActions'
 export * from './ProspectActions'
+export * from './PlayerActions'
 export * from './PurchaseActions'
