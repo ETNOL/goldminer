@@ -1,15 +1,8 @@
 import * as React from 'react'
-import { Panners } from  './PanContainer'
+import { Panners, IPannerDispatch, IPannerProps } from  './PanContainer'
 import { IGoldState, IMarketState, ILandState } from 'reducers'
 import { asCurrency, asOunces } from '../../core/Format'
 import Block from '../Block/Block'
-
-interface IProps {
-  gold: IGoldState
-  market: IMarketState
-  land: ILandState
-  onPan(): void
-}
 
 interface IState {
   menuOpen: boolean
@@ -23,7 +16,7 @@ const backgroundStyles = (gold: IGoldState) => {
   }
 }
 
-export class PanningBlock extends Block<IProps, IState> {
+export class PanningBlock extends Block<IPannerProps & IPannerDispatch, IState> {
 
   constructor() {
     super()

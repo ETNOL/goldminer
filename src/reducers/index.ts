@@ -7,6 +7,8 @@ import { prospect, IProspectState } from './prospect'
 import { purchased  } from './purchased'
 import { unpurchased } from './unpurchased'
 import { IPurchasable } from '../core/purchasables'
+import { fineOre, IFineOreState } from './fineOre'
+import { sluiceMultiplier, ISluiceMultiplierState } from './sluiceMultiplier'
 
 export interface IStoreState {
     market: IMarketState
@@ -16,6 +18,8 @@ export interface IStoreState {
     prospect: IProspectState
     purchased: Array<IPurchasable> 
     unpurchased: Array<IPurchasable>
+    fineOre: number
+    sluiceMultiplier: number
 } 
 
 
@@ -26,10 +30,20 @@ const rootReducer = combineReducers({
     land,
     prospect,
     purchased,
-    unpurchased
+    unpurchased,
+    fineOre,
+    sluiceMultiplier
 })
 
 export default rootReducer 
 
 
-export { IGoldState, IPlayerState, IMarketState, ILandState, IProspectState }
+export {
+    IGoldState,
+    IPlayerState,
+    IMarketState,
+    ILandState,
+    IProspectState,
+    ISluiceMultiplierState,
+    IFineOreState
+}

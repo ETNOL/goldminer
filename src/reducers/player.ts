@@ -4,7 +4,7 @@ export interface IPlayerState {
 }
 
 const initialState: IPlayerState = {
-  cash: 0
+  cash: 5000
 }
 
 function player(

@@ -8,6 +8,7 @@ export enum Types {
     Update = 'Update',
     CrashMarket = 'Crash Market',
     SpikeMarket = 'Spike Market',
+    onSluice = 'onSluice',
     onPan = 'onPan',
     onNewProspect = 'onNewProspect',
     onNewLand = 'onNewLand',

@@ -3,9 +3,10 @@ import { GoldMarket } from './models/GoldMarket'
 import { MainLoop } from './core/Mainloop'
 import { createStore } from 'redux'
 import { InfobarContainer } from './components/Infobar/InfobarContainer'
-import { PanningBlock } from './components/Panning/PanContainer'
 import { BuyMenu } from './components/BuyMenu/BuyMenuContainer'
 import LandBlock from './components/Land/LandBlock'
+import { PanningBlock } from './components/Panning/PanContainer'
+import { SluicingBlock } from './components/Sluicing/SluicingContainer'
 import { Provider, connect } from 'react-redux'
 import * as numeral from 'numeral' 
 import reducers from './reducers'
@@ -43,6 +44,7 @@ class App extends React.Component<{}, IState> {
           <InfobarContainer />
           <div className="production">
             <LandBlock />
+            <SluicingBlock />
             <PanningBlock />
           </div>
           <BuyMenu />
