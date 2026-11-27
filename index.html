@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Paystreak — one claim, one season</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--ink:#f3ead7;--dim:#b9ab8e;--gold:#f4c430;--panel:rgba(28,22,16,.82);--edge:#5b4a2f;--red:#e0604a;--green:#8fc45a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#15110c;color:var(--ink);font:14px/1.35 ui-rounded,"Avenir Next",system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+h1,h2,h3,.slab{font-family:Rockwell,"Rockwell Nova","Roboto Slab","Courier New",serif;letter-spacing:.02em;margin:0}
+#hud{position:fixed;inset:0;pointer-events:none}
+.panel{background:var(--panel);border:1px solid var(--edge);border-radius:6px;padding:8px 12px;box-shadow:0 2px 0 rgba(0,0,0,.4)}
+#top{position:absolute;top:10px;left:10px;right:10px;display:flex;gap:10px;justify-content:space-between;align-items:flex-start}
+#top .panel{display:flex;flex-direction:column;gap:3px;min-width:190px}
+.lbl{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--dim)}
+.big{font:700 20px Rockwell,"Roboto Slab",serif;font-variant-numeric:tabular-nums}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;font-variant-numeric:tabular-nums}
+.bar{height:7px;background:#00000066;border-radius:4px;overflow:hidden;border:1px solid #0006}
+.bar i{display:block;height:100%;width:0;background:var(--gold);transition:width .25s}
+#bTime{background:#8fb6d8}
+#pGold{min-width:300px!important}
+#toasts{position:absolute;top:96px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center}
+.toast{background:rgba(20,15,10,.9);border:1px solid var(--gold);color:var(--ink);padding:7px 14px;border-radius:20px;animation:pop .25s ease-out;max-width:70vw;text-align:center}
+@keyframes pop{from{transform:translateY(-8px);opacity:0}}
+#bl{position:absolute;left:10px;bottom:10px;min-width:210px;display:flex;flex-direction:column;gap:4px}
+#det{display:flex;gap:2px;margin-top:3px}
+#det i{width:12px;height:14px;background:#0008;border-radius:2px}
+#det i.on{background:var(--gold);box-shadow:0 0 6px var(--gold)}
+#coach{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:rgba(20,15,10,.82);border:1px solid var(--edge);padding:8px 16px;border-radius:6px;max-width:min(760px,60vw);text-align:center;color:var(--ink)}
+#coach b{color:var(--gold)}
+kbd{font:600 12px ui-monospace,Menlo,monospace;background:#3a2f1f;border:1px solid #6b5a3a;border-bottom-width:2px;border-radius:4px;padding:0 5px;color:#ffe9a8}
+#modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(10,8,5,.72);overflow:auto;padding:20px}
+#modal.on{display:flex}
+.sheet{background:#efe2c4;color:#2b2115;border-radius:4px;padding:26px 30px;max-width:980px;width:100%;box-shadow:0 20px 60px #000a,inset 0 0 0 1px #c9b78d,inset 0 0 0 6px #efe2c4,inset 0 0 0 7px #c9b78d;max-height:calc(100vh - 40px);overflow:auto}
+.sheet h1{font-size:54px;line-height:1;color:#2b2115}
+.sheet h2{font-size:26px;margin-bottom:4px}
+.sheet p{margin:8px 0}
+.sheet .sub{color:#6b5a3a}
+.btn{pointer-events:auto;font:700 15px Rockwell,"Roboto Slab",serif;background:#2b2115;color:#f4c430;border:0;border-radius:4px;padding:10px 18px;cursor:pointer;letter-spacing:.04em}
+.btn:hover{background:#463522}
+.btn:disabled{background:#b9ab8e;color:#efe2c4;cursor:not-allowed}
+.btn.ghost{background:transparent;color:#2b2115;box-shadow:inset 0 0 0 2px #2b2115}
+.btns{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;margin-top:14px}
+.card{background:#f7eed8;border:1px solid #c9b78d;border-radius:4px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.card h3{font-size:13px;text-transform:uppercase;letter-spacing:.14em;color:#8a6d2f}
+.card .own{font-weight:700}
+.card .next{border-top:1px dashed #c9b78d;padding-top:6px;margin-top:auto}
+.card .next .row{align-items:center}
+.pips{display:flex;gap:3px}.pips i{width:14px;height:5px;background:#c9b78d;border-radius:2px}.pips i.on{background:#b8860b}
+table.ledger{width:100%;border-collapse:collapse;margin-top:10px;font-variant-numeric:tabular-nums}
+table.ledger td{padding:5px 2px;border-bottom:1px dotted #b9a67a}
+table.ledger td:last-child{text-align:right;font-weight:700}
+table.ledger tr.tot td{border-top:2px solid #2b2115;border-bottom:0;font-size:18px}
+.neg{color:#a5371f}.pos{color:#3c6e1d}
+.keys{display:grid;grid-template-columns:repeat(2,1fr);gap:4px 24px;margin-top:10px}
+.keys kbd{background:#2b2115;color:#f4c430;border-color:#000}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud" hidden>
+  <div id="top">
+    <div class="panel" id="pSeason">
+      <div class="row"><span class="lbl" id="hSeason">Season 1</span><span id="hDay">Day 1</span></div>
+      <div class="bar"><i id="bTime"></i></div>
+      <div class="row"><span class="lbl">Freeze-up in</span><span class="big" id="hTime">8:00</span></div>
+    </div>
+    <div class="panel" id="pGold">
+      <div class="row"><span class="lbl">Gold in the poke</span><span id="hPrice"></span></div>
+      <div class="row"><span class="big" id="hGold" style="color:var(--gold)">0.000 oz</span><span id="hGoldUsd">$0</span></div>
+      <div class="bar"><i id="bLease"></i></div>
+      <div class="row"><span class="lbl" id="hLease">Lease due $500</span><span id="hConc"></span></div>
+    </div>
+    <div class="panel" id="pCash">
+      <div class="row"><span class="lbl">Cash</span><span class="big" id="hCash">$0</span></div>
+      <div class="row"><span class="lbl">Tailings</span><span id="hTail">0 yd</span></div>
+      <div class="row"><span class="lbl"><kbd>B</kbd> catalog</span><span class="lbl"><kbd>Esc</kbd> help</span></div>
+    </div>
+  </div>
+  <div id="toasts"></div>
+  <div id="bl" class="panel">
+    <div class="row"><span class="lbl">Rig</span><b id="hTool">Shovel</b></div>
+    <div class="row"><span class="lbl" id="hLoadL">Buckets</span><b id="hLoad">0 / 10</b></div>
+    <div class="bar"><i id="bLoad" style="background:#b98a52"></i></div>
+    <div id="detWrap" hidden><span class="lbl">Detector</span><div id="det"></div></div>
+  </div>
+  <div id="coach"></div>
+</div>
+<div id="modal"></div>
+<script src="vendor/rapier.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
