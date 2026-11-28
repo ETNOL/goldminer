@@ -19,8 +19,11 @@ const SOFT = [0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0], RIPTO = [0, 0, 0, T_FILL, T_RUBB
 const BRKTO = RIPTO.slice(); BRKTO[T_REEF] = T_RUBBLE; // a rock breaker also shatters reef quartz, which no shank can get under
 const BRK = [0, 1, 2.2]; // breaker tiers, as a multiple of the excavator's own force
 const K_DIRT = 0, K_ROCK = 1, K_PEBBLE = 2, K_TAIL = 3;
-const REC = { pan: 0.45, sluiceDirt: 0.68, sluiceRock: 0.35, crushed: 0.88, shaker: 0.08 }, TAIL_FEE = 0.5;
-const DEED = 30000, SAVE_KEY = 'paystreak-save-v2';
+const REC = { pan: 0.45, sluice: 0.85 }, TAIL_FEE = 0.5;
+// The plant is a matter of pace, not of percentages. Balls a second: what the feed rolls pass to the sluice at each sluice tier, what they manage of raw rock, and what a jaw crusher breaks ahead of them.
+const FEED = [0, 5, 14], ROCK_FEED = 2, JAW = 30, FINE_R = 0.045, HOP_CAP = 520; // HOP_CAP: balls the hopper takes before a truck holds the rest of its load
+// The deed ends the lease and nothing more. The game ends at retirement: cash, the deed and gear at half price, less the bank, must reach RETIRE; the rest is the score.
+const DEED = 30000, RETIRE = 75000, SAVE_KEY = 'paystreak-save-v2', BEST_KEY = 'paystreak-best';
 
 // collision groups
 const TER = 1, CHK = 2, PLY = 4, VEH = 8, PLANT = 16, KIN = 32, STOP = 64;
@@ -87,8 +90,8 @@ function sfx(n, a, gap = 0) { if (!AC) return; const now = performance.now(); if
 
 // ---------- game state
 const S = {
-  seed: (Math.random() * 1e9) | 0, season: 1, cash: 0, mode: 'title', won: false,
-  up: { discover: 0, dig: 0, bucket: 0, force: 0, breaker: 0, land: 0, haul: 0, dozer: 0, ripper: 0, crush: 0, sluice: 0, shake: 0, smelt: 0 },
+  seed: (Math.random() * 1e9) | 0, season: 1, cash: 0, mode: 'title', deed: false,
+  up: { discover: 0, dig: 0, bucket: 0, force: 0, breaker: 0, land: 0, haul: 0, dozer: 0, ripper: 0, crush: 0, sluice: 0, shake: 0 },
   gold: 0, conc: 0, tail: 0, t: SEASON_LEN, price: OZ, flags: [], det: 0, time: 0, loan: 0, int: 0, intN: 0,
   stats: { dug: 0, panned: 0, samples: 0, career: 0 }, tips: {},
 };
@@ -113,7 +116,7 @@ const CLAIMS = [
   { n: 'Pocket ground', d: 'small rich pockets with barren ground between', sp: 2.4, sr: 0.5, dp: 1 }];
 const claim = () => CLAIMS[S.seed % 3];
 const leaseFor = n => Math.round(300 * Math.pow(1.3, n - 1) / 50) * 50;
-const saleMult = () => (S.price / OZ) * (S.up.smelt ? 1.2 : 1);
+const saleMult = () => S.price / OZ;
 
 // ---------- terrain grid
 const typ = new Uint8Array(COLS * ROWS), gold = new Float32Array(COLS * ROWS), known = new Uint8Array(COLS * ROWS), dmg = new Float32Array(COLS * ROWS); // dmg: bucket work already sunk into a cell
@@ -350,7 +353,7 @@ function flushDirty() { if (!dirty.size) return; for (const k of dirty) drawDual
 // ---------- chunks (loose material)
 const chunks = [];
 function spawnChunk(x, y, rec, vx = 0, vy = 0) {
-  const r = rec.kind === K_PEBBLE ? PEB_R : CH_R;
+  const r = rec.r || (rec.kind === K_PEBBLE ? PEB_R : CH_R);
   const b = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x, y).setLinvel(vx, vy).setAngularDamping(1.6).setLinearDamping(0.05).setCcdEnabled(true));
   world.createCollider(R.ColliderDesc.ball(r).setDensity(rec.kind === K_ROCK ? 2.6 : 2).setFriction(0.7).setRestitution(0.03).setCollisionGroups(GC), b);
   const ch = { b, r, gold: rec.gold, kind: rec.kind, v: rec.v || 1 / BPC, shade: (Math.random() * 3) | 0, x, y, relS: 0, done: false, fade: 0, rest: 0, lock: false };
@@ -405,18 +408,16 @@ function rip(v, x, y, ox, oy, work) {
   if (n) { wakeNear(x, y, rad + 1.5); S.stats.dug += n; }
   return { n, stop };
 }
-// how many cells inside the disc cannot be dug right now (too hard, or the bucket is full); hardOnly ignores loose ground
-function discBlock(x, y, rad, power, full, hardOnly) {
-  let n = 0;
-  const c0 = colOf(x - rad), c1 = colOf(x + rad), r0 = rowOf(y - rad), r1 = rowOf(y + rad);
-  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+// How deep a disc sits in the ground: every solid cell inside it adds its depth past the rim, so the figure changes smoothly as the disc moves. hardOnly ignores ground loose enough to slump.
+function discPen(x, y, rad, hardOnly) {
+  let s = 0;
+  for (let r = rowOf(y - rad), r1 = rowOf(y + rad); r <= r1; r++) for (let c = colOf(x - rad), c1 = colOf(x + rad); c <= c1; c++) {
     if (!solid(c, r)) continue;
-    const cx = (c + 0.5) * CS, cy = Y0 + (r + 0.5) * CS;
-    if ((cx - x) * (cx - x) + (cy - y) * (cy - y) > rad * rad) continue;
-    if (hardOnly && c >= 0 && c < COLS && r >= 0 && r < ROWS && SOFT[typ[r * COLS + c]]) continue; // a breaker tip sinks through loose ground
-    if (full || c < 0 || c >= COLS || r >= ROWS || HARD[typ[r * COLS + c]] > power) n++;
+    const d = Math.hypot((c + 0.5) * CS - x, Y0 + (r + 0.5) * CS - y); if (d >= rad) continue;
+    if (hardOnly && c >= 0 && c < COLS && r >= 0 && r < ROWS && SOFT[typ[r * COLS + c]]) continue;
+    s += rad - d;
   }
-  return n;
+  return s;
 }
 function tickCollapse() {
   for (let k = collapseQ.length - 1; k >= 0; k--) {
@@ -808,6 +809,8 @@ function tickVehicle(v) {
     if (v.tilt < 0.05) {
       const top = -v.H * (0.25 + 0.85 * v.inv.length / v.cap);
       for (let i = chunks.length - 1; i >= 0 && v.inv.length < v.cap; i--) { const ch = chunks[i]; if (ch.kind > K_ROCK) continue; const dx = ch.x - v.bx, dy = ch.y - v.by, lx = dx * cb + dy * sb, ly = -dx * sb + dy * cb; if (lx > 0 && lx < v.L && ly < 0.2 && ly > top) { v.inv.push({ gold: ch.gold, kind: ch.kind, v: ch.v }); killChunk(i); } }
+    } else if (v.tilt > 0.45 && v.inv.length && S.up.sluice && hopN >= HOP_CAP && p.x < PIT_X + 4) {
+      tipOnce('hopwait', 'The hopper is full. The bed holds the rest of the load until the plant catches up.'); // and nothing spills back over the haul road
     } else if (v.tilt > 0.45 && v.inv.length && (v.dumpT -= DT) <= 0) {
       v.dumpT = 0.066; sfx('drop', 0, 70);
       for (let k = 0, n = Math.floor(v.H * 0.8 / 0.19); k < n && v.inv.length; k++) { const lx = -0.12, ly = -0.12 - k * 0.19; spawnChunk(v.bx + cb * lx - sb * ly, v.by + sb * lx + cb * ly, v.inv.pop(), vel.x - cb * 3.5, vel.y - sb * 3.5); }
@@ -818,19 +821,28 @@ function tickVehicle(v) {
   // excavator arm: bucket centre chases the cursor, digs what it touches
   let bx = p.x + v.rel.x, by = p.y + v.rel.y;
   const ham = v.tool === 1, rad = ham ? 0.18 : v.br, full = ham || v.inv.length + BPC > v.cap; // the breaker tip digs nothing by leaning on it
+  const f = bx >= p.x ? 1 : -1, py = p.y - 1.15 * s, lo = Math.abs(v.L1 - v.L2) + 0.5, hi = v.L1 + v.L2 - 0.1; let px = p.x + f * 0.35 * s;
+  // The machine moving does not carry the bucket into the ground: the bucket stays where it was. Once the arm has no reach left to give, the bucket holds the machine.
+  v.block = false;
+  if (Math.hypot(v.bcx - bx, v.bcy - by) < 1 && discPen(bx, by, rad, ham) > discPen(v.bcx, v.bcy, rad, ham)) {
+    const dx = v.bcx - px, dy = v.bcy - rad - py, d = Math.hypot(dx, dy) || 1, dd = clamp(d, lo, hi), sh = dd > Math.abs(dy) ? dx - Math.sign(dx) * Math.sqrt(dd * dd - dy * dy) : 9;
+    bx = v.bcx; by = v.bcy;
+    if (d !== dd && Math.abs(sh) < 0.2) { p.x += sh; px += sh; b.setTranslation(p, true); b.setLinvel({ x: 0, y: b.linvel().y }, true); v.block = true; v.f = (d > hi ? -1 : 1) * Math.sign(dx); }
+    else if (d !== dd) { bx = px + dx / d * dd; by = py + dy / d * dd + rad; } // thrown about: the arm gives up and the bucket follows
+  }
   if (driven) {
-    const f = bx >= p.x ? 1 : -1, px = p.x + f * 0.35 * s, py = p.y - 1.15 * s;
     let dx = mouse.wx - px, dy = mouse.wy - rad - py;
-    const d = Math.hypot(dx, dy) || 1, dd = clamp(d, Math.abs(v.L1 - v.L2) + 0.5, v.L1 + v.L2 - 0.1);
+    const d = Math.hypot(dx, dy) || 1, dd = clamp(d, lo, hi);
     const txx = px + dx / d * dd, tyy = py + dy / d * dd + rad, mx = txx - bx, my = tyy - by, md = Math.hypot(mx, my);
     let moved = 0, hit = null; const push = clamp(md / 0.5, 0.3, 1);
     if (md > 0.01) {
-      const st = Math.min(v.armSpd * DT, md), nx = bx + mx / md * st, ny = by + my / md * st, cur = discBlock(bx, by, rad, 0, full, ham), ox = bx, oy = by;
-      const ok = (x, y) => { const n = discBlock(x, y, rad, 0, full, ham); return n === 0 || (cur > 0 && n <= cur); };
+      const st = Math.min(v.armSpd * DT, md), nx = bx + mx / md * st, ny = by + my / md * st, cur = discPen(bx, by, rad, ham), curH = cur && discPen(bx, by, rad, true), ox = bx, oy = by;
+      // The bucket goes where the ground is not. Sunk in already (a bank slumped over it), it may only back out: never deeper, though it lifts up through loose dirt.
+      const ok = (x, y) => { const n = discPen(x, y, rad, ham); return n === 0 || (cur > 0 && (n <= cur || (y < by && discPen(x, y, rad, true) <= curH))); };
       if (ok(nx, ny)) { bx = nx; by = ny; } else if (ok(nx, by)) bx = nx; else if (ok(bx, ny)) by = ny;
       moved = Math.hypot(bx - ox, by - oy) / DT;
       // Ground in the way takes the bucket's force. Cursor deep in the dirt presses hardest, and a bucket swung in from the air lands one heavy blow.
-      if (!full && discBlock(nx, ny, v.br, 0, false)) {
+      if (!full && discPen(nx, ny, v.br)) {
         const blow = v.force * 0.12 * Math.min(1, v.air / 0.25) * Math.min(1, v.bv / v.armSpd); v.air = 0;
         hit = rip(v, nx, ny, bx, by, v.force * DT * push + blow);
         if (hit.n) { sfx('dig', 0, 70); puff(nx, ny + v.br * 0.4, Math.min(9, 2 + hit.n), '#8a6a3c', 2 + Math.min(4, hit.n), 0.45); }
@@ -859,7 +871,7 @@ function tickVehicle(v) {
     }
     // overmatched: the bucket shudders, the engine lugs, and the push comes back through the boom and lifts the tracks
     const stuck = hit && !hit.n && hit.stop > 0;
-    v.strain = lerp(v.strain, stuck ? push : 0, 0.12); v.strainT = stuck && hit.stop >= 7 ? v.strainT + DT : 0;
+    v.strain = lerp(v.strain, stuck ? push : v.block && ax === v.f ? 1 : 0, 0.12); v.strainT = stuck && hit.stop >= 7 ? v.strainT + DT : 0;
     if (stuck) {
       b.applyImpulseAtPoint({ x: -mx / md * b.mass() * 9 * DT * push, y: -my / md * b.mass() * 9 * DT * push }, { x: px, y: py }, true);
       if (hit.stop >= 7) { sfx('groan', 0, 180); if (Math.random() < 0.25) { sfx('clink', 0, 200); puff(bx, by + v.br * 0.7, 2, '#ffe9a8', 3, 0.2, 0, 0.04); } }
@@ -895,8 +907,8 @@ function exArm(v) {
 const SA = { x: 28.9, y: 3.95 }, SB = { x: 15, y: 5.65 };
 const SLEN = Math.hypot(SB.x - SA.x, SB.y - SA.y), SU = { x: (SB.x - SA.x) / SLEN, y: (SB.y - SA.y) / SLEN }, SN = { x: -SU.y, y: SU.x };
 const DRUMS_X = [27.42, 28.38], DRUM_Y = 3.15, DRUM_R = 0.44;
-let plantCols = [], drums = [], plantSegs = [];
-const flakes = [];
+let plantCols = [], plantSegs = [];
+const flakes = [], flow = () => S.up.sluice >= 2 ? 3.4 : 2.2; // water speed down the sluice, m/s
 function seg(x1, y1, x2, y2, th = 0.07) {
   const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy);
   plantCols.push(world.createCollider(R.ColliderDesc.cuboid(len / 2, th).setTranslation((x1 + x2) / 2, (y1 + y2) / 2).setRotation(Math.atan2(dy, dx)).setFriction(0.3).setCollisionGroups(GPL)));
@@ -904,48 +916,49 @@ function seg(x1, y1, x2, y2, th = 0.07) {
 }
 function buildPlant() {
   for (const c of plantCols) world.removeCollider(c, true);
-  for (const d of drums) world.removeRigidBody(d);
-  plantCols = []; drums = []; plantSegs = [];
+  plantCols = []; plantSegs = [];
   plantCols.push(world.createCollider(R.ColliderDesc.cuboid(0.13, 0.8).setTranslation(30.14, -0.8).setCollisionGroups(GS)));
   seg(TUB_X0, 4.5, TUB_X0, PIT_Y);
   if (!S.up.sluice) return;
+  seg(24.8, -1.6, 24.8, 0.5); // backboard: a backed-up hopper heaps against it instead of spilling past the rolls
   seg(24.8, 0.5, 27.3, 2.7); seg(30, 1.7, 28.5, 2.7);
-  if (S.up.crush) { seg(27.3, 2.7, 26.95, 2.95); seg(26.95, 2.95, 26.95, 3.45); } // box in the drums; uncrushed dirt needs the open side or it arches
+  seg(27.3, 2.7, 26.95, 2.95); seg(26.95, 2.95, 26.95, 3.45); // box in the feed rolls
   seg(28.5, 2.7, 28.9, 2.95); seg(28.9, 2.95, 28.9, 4.05);
   const n = plantSegs.length;
   seg(SA.x - SN.x * 0.07, SA.y - SN.y * 0.07, SB.x - SN.x * 0.07, SB.y - SN.y * 0.07);
   for (let k = 2; k < SLEN - 0.5; k++) { const x = SA.x + SU.x * k + SN.x * 0.03, y = SA.y + SU.y * k + SN.y * 0.05; seg(x, y, x + SU.x * 0.08, y + SU.y * 0.08, 0.03); }
   plantSegs.length = n; // sluice is drawn on its own
-  if (S.up.crush) DRUMS_X.forEach((x, i) => {
-    const b = world.createRigidBody(R.RigidBodyDesc.kinematicVelocityBased().setTranslation(x, DRUM_Y).setAngvel(i ? -5 : 5));
-    world.createCollider(R.ColliderDesc.ball(DRUM_R).setFriction(1).setCollisionGroups(GPL), b); drums.push(b);
-  });
+  // The rolls only look as if they turn. Rolls that really gripped would drag balls through the nip faster than the feed rate, and that pace is the whole plant.
+  for (const x of DRUMS_X) plantCols.push(world.createCollider(R.ColliderDesc.ball(DRUM_R).setFriction(0.3).setTranslation(x, DRUM_Y).setCollisionGroups(GPL)));
 }
-const sluiceRec = ch => Math.min(0.97, (ch.kind === K_PEBBLE ? REC.crushed : ch.kind === K_ROCK ? REC.sluiceRock : REC.sluiceDirt) + (S.up.shake ? REC.shaker : 0) + (S.up.sluice >= 2 ? 0.1 : 0));
-let crushT = 0, shakeAcc = 0, shakeAt = 0, shakeFx = 0;
+// Everything goes through the feed rolls, one ball at a time, lowest first: that pace is the plant's throughput and the hopper backs up behind it.
+// Raw rock goes through slowly unless a jaw crusher above the rolls has broken it. Nothing can jam: the rolls lift each ball out and set it down below.
+let feedT = 0, jawT = 0, hopN = 0, shakeAcc = 0, shakeAt = 0, shakeFx = 0;
 function tickPlant() {
-  crushT -= DT;
-  let crushCh = null;
+  feedT -= DT; jawT -= DT;
+  let feed = null, jaw = null; hopN = 0;
   for (let i = chunks.length - 1; i >= 0; i--) {
     const ch = chunks[i];
     if (ch.x > PIT_X - 0.1 && ch.x < PIT_X + 0.7 && ch.y < 0 && ch.rest > 0.4) ch.b.applyImpulse({ x: -1.2 * ch.b.mass(), y: 0 }, true); // nothing loiters on the lip of the cut
     if (ch.x > PIT_X + 0.2) continue;
     if (ch.x < CREEK_X + 0.4 && ch.y > PIT_Y + 0.1) { puff(ch.x, PIT_Y + 0.3, 4, '#bfe3f7', 2, 0.4, 8); sfx('splash', 0, 150); killChunk(i); continue; }
     if (S.up.sluice) {
-      if (ch.x > 24.8 && ch.y > 0.3 && ch.y < 3.7 && ch.kind <= K_ROCK) {
+      if (!ch.fed && ch.x > 24.8 && ch.y < 3.7 && ch.kind <= K_PEBBLE) {
+        hopN++;
         const v = ch.b.linvel();
-        if (v.x * v.x + v.y * v.y < 0.25) { const m = ch.b.mass(); ch.b.applyImpulse({ x: rand(-0.7, 0.7) * m, y: rand(-0.6, 0.1) * m }, true); }
-        if (S.up.crush && ch.y > 2.5 && ch.y < 3.3 && ch.x > 26.95 && ch.x < 28.9 && (!crushCh || ch.y > crushCh.y)) crushCh = ch;
+        if (ch.y > 1.6 && v.x * v.x + v.y * v.y < 0.25) { const m = ch.b.mass(); ch.b.applyImpulse({ x: rand(-0.7, 0.7) * m, y: rand(-0.6, 0.1) * m }, true); } // the throat shakes, so nothing arches over it
+        if (S.up.crush && ch.kind === K_ROCK && ch.y > 1.7 && ch.y < 2.5 && (!jaw || ch.y > jaw.y)) jaw = ch;
+        if (ch.y >= 2.5 && ch.y < 3.3 && ch.x > 26.95 && ch.x < 28.9 && (!feed || ch.y > feed.y)) feed = ch;
       }
       const rx = ch.x - SA.x, ry = ch.y - SA.y, s = rx * SU.x + ry * SU.y, h = rx * SN.x + ry * SN.y;
       if (s > -0.3 && s < SLEN + 0.3 && h > -0.2 && h < 1.1 && ch.x < 28.9) {
         if (!ch.relS) ch.relS = rand(2, SLEN - 2.5);
-        const v = ch.b.linvel(), m = ch.b.mass(), dv = (2.8 - (v.x * SU.x + v.y * SU.y)) * 6 * DT;
+        const v = ch.b.linvel(), m = ch.b.mass(), dv = (flow() - (v.x * SU.x + v.y * SU.y)) * 6 * DT;
         let ix = SU.x * dv * m, iy = SU.y * dv * m;
         if (Math.random() < 0.1) { ix += SN.x * 2 * m; iy += SN.y * 2 * m; } // turbulence hops it over the riffles
         ch.b.applyImpulse({ x: ix, y: iy }, true);
         if (!ch.done && s > ch.relS) {
-          ch.done = true; const got = ch.gold * sluiceRec(ch);
+          ch.done = true; const got = ch.gold * REC.sluice;
           S.conc += got; if (got > 0.05 && flakes.length < 160) { const k = Math.ceil(s), n = Math.min(3, 1 + Math.floor(Math.log2(1 + got))); for (let q = 0; q < n; q++) flakes.push({ x: SA.x + SU.x * (k - 0.18 - q * 0.07) + SN.x * 0.06, y: SA.y + SU.y * (k - 0.18 - q * 0.07) + SN.y * 0.06, life: 7 }); }
           S.tail++; ch.gold = 0; ch.kind = K_TAIL;
         }
@@ -953,11 +966,20 @@ function tickPlant() {
     }
     if ((ch.x < 15.6 && ch.y > PIT_Y - 1.3) || (ch.kind === K_TAIL && ch.rest > 1)) { ch.fade += DT; if (ch.fade > 2.5) killChunk(i); }
   }
-  if (crushCh && crushT <= 0) {
-    crushT = 0.012; // a ball a tick: a truckload has to clear the hopper before the next one arrives
-    spawnChunk(27.9 + rand(-0.3, 0.3), 3.74, { gold: crushCh.gold, kind: K_PEBBLE }, rand(-0.6, 0.1), 1.5);
-    if (Math.random() < 0.3) puff(27.9, 3.2, 4, '#c9c2b6', 2, 0.4); sfx('crunch', 0, 70); shakeFx = 0.12;
-    killChunk(chunks.indexOf(crushCh));
+  if (jaw && jawT <= 0) {
+    jawT = Math.max(jawT, -DT) + 1 / JAW; const q = jaw.b.linvel();
+    spawnChunk(jaw.x, jaw.y, { gold: jaw.gold, kind: K_PEBBLE, v: jaw.v }, q.x, q.y);
+    if (Math.random() < 0.3) puff(jaw.x, jaw.y, 3, '#c9c2b6', 2, 0.4); sfx('crunch', 0, 70); shakeFx = 0.12;
+    killChunk(chunks.indexOf(jaw));
+  }
+  if (feed && feedT <= 0) {
+    const rock = feed.kind === K_ROCK;
+    feedT = Math.max(feedT, -DT) + 1 / (rock ? ROCK_FEED : FEED[S.up.sluice]);
+    spawnChunk(27.9 + rand(-0.3, 0.3), 3.74, feed.kind === K_DIRT ? { gold: feed.gold, kind: K_DIRT, v: feed.v } : { gold: feed.gold, kind: K_PEBBLE, v: feed.v, r: FINE_R }, rand(-0.6, 0.1), 1.5).fed = true;
+    if (rock) { puff(27.9, 3.2, 4, '#c9c2b6', 2, 0.4); sfx('crunch', 0, 70); shakeFx = 0.12; }
+    killChunk(chunks.indexOf(feed));
+    if (rock && !S.up.crush && hopN > 30) tipOnce('hoprock', 'Rock goes through the feed rolls a piece at a time, and everything behind it waits. A <b>Jaw Crusher</b> breaks it small first, and then it washes as fast as dirt.');
+    else if (hopN > 200 && S.up.sluice < 2) tipOnce('hopfull', 'The hopper is backing up: a sluice box only washes so fast. A <b>Wash Plant</b> runs three times the water.');
   }
   if (S.up.shake && S.conc > 0) {
     const amt = Math.min(S.conc, Math.max(S.conc * 0.9, 6) * DT); S.conc -= amt; S.gold += amt; S.stats.career += amt; shakeAcc += amt;
@@ -968,7 +990,11 @@ function tickPlant() {
 
 // ---------- catalog
 const CAT = [
-  { k: 'discover', name: 'Discovery', tiers: [
+  { k: 'land', name: 'Ground', sec: 'The Ground', tiers: [
+    { n: 'Discovery Tract', d: 'Thirty-two metres of easy ground past the stakes.' },
+    { n: 'Second Tract', c: 3000, d: '' },
+    { n: 'Third Tract', c: 8000, d: '' }] },
+  { k: 'discover', sec: 'Prospecting & Digging', name: 'Discovery', tiers: [
     { n: 'Test Pan', d: 'Q: pan a sample from the ground under your boots.' },
     { n: 'Metal Detector', c: 350, d: 'Live signal meter as you walk. Samples read deeper.' },
     { n: 'Core Drill', c: 1400, d: 'Q: pull a core all the way to bedrock.' },
@@ -992,11 +1018,7 @@ const CAT = [
     { n: 'None', d: 'Reef quartz laughs at a bucket.' },
     { n: 'Hydraulic Hammer', c: 2600, d: 'Q in the excavator swaps bucket for hammer. Hold click on hard ground and it shatters to rubble where it stands. Slow, exact, and nothing but solid bedrock resists it.' },
     { n: 'Heavy Hammer', c: 6500, d: 'More than twice the blow.' }] },
-  { k: 'land', name: 'Ground', tiers: [
-    { n: 'Discovery Tract', d: 'Thirty-two metres of easy ground past the stakes.' },
-    { n: 'Second Tract', c: 3000, d: '' },
-    { n: 'Third Tract', c: 8000, d: '' }] },
-  { k: 'haul', name: 'Hauling', tiers: [
+  { k: 'haul', sec: 'Moving Dirt', name: 'Hauling', tiers: [
     { n: 'Buckets', d: 'Carry 2 yards by hand.' },
     { n: 'Wheelbarrow', c: 200, d: 'Carry 4 yards by hand.' },
     { n: 'Dump Truck', c: 1900, d: '30 yards a trip. Load it, drive it to the cut, tip the bed.' },
@@ -1010,19 +1032,16 @@ const CAT = [
     { n: 'None', d: 'Hard ground has to be fought with the bucket.' },
     { n: 'Ripper Shank', c: 1300, d: 'Hold click to drop the shank behind the dozer. Hardpan it passes through turns to loose dirt, fractured bedrock to rubble.' },
     { n: 'Deep Ripper', c: 3500, d: 'Rips half as deep again with twice the pull.' }] },
-  { k: 'sluice', name: 'Sluicing', tiers: [
-    { n: 'None', d: 'Every yard is panned by hand. 45% recovery.' },
-    { n: 'Sluice Box', c: 500, d: 'Dump into the hopper and water does the work. 68% recovery on dirt.' },
-    { n: 'Wash Plant', c: 3200, d: 'Longer box, better riffles. Ten points more recovery on everything.' }] },
+  { k: 'sluice', sec: 'Wash Plant', name: 'Sluicing', tiers: [
+    { n: 'None', d: 'Every yard is panned by hand, and a pan loses half the gold.' },
+    { n: 'Sluice Box', c: 500, d: 'Dump into the hopper. Feed rolls pull the dirt down and water does the work: about 35 yards a minute, and it catches most of the gold. Dump faster than that and the hopper backs up.' },
+    { n: 'Wash Plant', c: 3200, d: 'Three times the water. Washes about 100 yards a minute, enough to keep up with trucks.' }] },
   { k: 'crush', name: 'Crushing', req: 'sluice', tiers: [
-    { n: 'None', d: 'Hardpan and rock wash poorly uncrushed (35%).' },
-    { n: 'Jaw Crusher', c: 1500, d: 'Breaks ore small. 88% recovery from anything.' }] },
-  { k: 'shake', name: 'Panning / Shaking', req: 'sluice', tiers: [
+    { n: 'Feed Rolls', d: 'They chew through rock a piece at a time, 15 yards a minute, and the dirt behind it waits.' },
+    { n: 'Jaw Crusher', c: 1500, d: 'Breaks rock small above the rolls. Hardpan and bedrock wash as fast as dirt.' }] },
+  { k: 'shake', name: 'Clean-up', req: 'sluice', tiers: [
     { n: 'Gold Pan', d: 'Hold E at the tub to clean up concentrate.' },
-    { n: 'Shaker Table', c: 2200, d: 'Automatic clean-up, +8% recovery of fines.' }] },
-  { k: 'smelt', name: 'Smelting', tiers: [
-    { n: 'None', d: 'Sell raw dust.' },
-    { n: 'Furnace', c: 3000, d: 'Pour bars. +20% sale price.' }] },
+    { n: 'Shaker Table', c: 2200, d: 'Cleans up the concentrate by itself. No more trips down to the tub.' }] },
 ];
 function applyUpgrades() {
   buildPlant();
@@ -1045,7 +1064,7 @@ function unb64(s) { const b = atob(s), u = new Uint8Array(b.length); for (let i 
 function save() {
   try {
     const g16 = new Uint16Array(gold.length); for (let i = 0; i < gold.length; i++) g16[i] = Math.min(65535, Math.round(gold[i] * 40));
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ seed: S.seed, season: S.season, cash: S.cash, loan: S.loan, up: S.up, flags: S.flags, won: S.won, stats: S.stats, tips: S.tips, typ: b64(typ), gold: b64(new Uint8Array(g16.buffer)), known: b64(known) }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ seed: S.seed, season: S.season, cash: S.cash, loan: S.loan, up: S.up, flags: S.flags, deed: S.deed, stats: S.stats, tips: S.tips, typ: b64(typ), gold: b64(new Uint8Array(g16.buffer)), known: b64(known) }));
   } catch (e) { console.warn('save failed', e); }
 }
 function load() {
@@ -1053,7 +1072,7 @@ function load() {
     const d = JSON.parse(localStorage.getItem(SAVE_KEY)); if (!d || !d.typ) return false;
     const t = unb64(d.typ), g16 = new Uint16Array(unb64(d.gold).buffer), k = unb64(d.known);
     if (t.length !== typ.length || g16.length !== gold.length) return false;
-    Object.assign(S, { seed: d.seed, season: d.season, cash: d.cash, loan: d.loan || 0, up: Object.assign(S.up, d.up), flags: d.flags || [], won: !!d.won, stats: Object.assign(S.stats, d.stats), tips: d.tips || {} });
+    Object.assign(S, { seed: d.seed, season: d.season, cash: d.cash, loan: d.loan || 0, up: Object.assign(S.up, d.up), flags: d.flags || [], deed: !!(d.deed || d.won), stats: Object.assign(S.stats, d.stats), tips: d.tips || {} });
     typ.set(t); known.set(k); for (let i = 0; i < gold.length; i++) gold[i] = g16[i] / 40;
     for (let c = 0; c < COLS; c++) surf0[c] = Math.round((surfY((c + 0.5) * CS) - Y0) / CS);
     return true;
@@ -1078,16 +1097,15 @@ function startSeason() {
 function endSeason() {
   S.mode = 'summary'; sfx('horn'); if (engine) engine.g.gain.value = 0;
   while (S.intN < 4) accrue();
-  const lease = S.won ? 0 : leaseFor(S.season), half = S.conc * 0.5, rev = (S.gold + half) * saleMult(), fee = S.tail / YD * TAIL_FEE, pay = loanDue(), int = S.int, net = rev - lease - fee - pay;
+  const lease = S.deed ? 0 : leaseFor(S.season), half = S.conc * 0.5, rev = (S.gold + half) * saleMult(), fee = S.tail / YD * TAIL_FEE, pay = loanDue(), int = S.int, net = rev - lease - fee - pay;
   S.cash += net; S.loan -= pay; if (S.loan < 1) S.loan = 0; S.int = 0; S.intN = 0;
-  const row = (a, b, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + a + '</td><td>' + b + '</td></tr>';
   let h = '<h2>Freeze-up — Season ' + S.season + '</h2><p class="sub">The creek is icing over. Time to settle up.</p><table class="ledger">';
   h += row('Gold recovered', ozs(S.gold));
   if (half > 0.01) h += row('Unpanned concentrate, sold rough at half', ozs(half));
-  h += row('Gold price' + (S.up.smelt ? ' (+20% poured as bars)' : ''), money(S.price * (S.up.smelt ? 1.2 : 1)) + ' / oz');
+  h += row('Gold price', money(S.price) + ' / oz');
   h += row('Sale', '<span class="pos">' + money(rev) + '</span>');
   if (pay > 0) h += row('The bank: ' + money(int) + ' interest and a tenth of the balance · ' + (S.loan > 0 ? money(S.loan) + ' still owed' : 'loan cleared'), '<span class="neg">' + money(-pay) + '</span>');
-  h += row('Lease on the claim', '<span class="neg">' + money(-lease) + '</span>');
+  h += S.deed ? row('Lease on the claim', 'none: deed held') : row('Lease on the claim', '<span class="neg">' + money(-lease) + '</span>');
   h += row('Tailings reclamation, ' + Math.round(S.tail / YD) + ' yd at 50¢', '<span class="neg">' + money(-fee) + '</span>');
   h += row('Season profit', '<span class="' + (net >= 0 ? 'pos' : 'neg') + '">' + money(net) + '</span>', 'tot');
   h += row('Cash in the bank', money(S.cash)) + '</table>';
@@ -1101,19 +1119,29 @@ function endSeason() {
   h += '<div class="btns"><button class="btn" id="mA">Open the supply catalog</button></div>';
   showModal(h); $('mA').onclick = () => { S.season++; openShop(true); };
 }
+// what the outfit fetches on the way out of the country: half of everything paid into the catalog
+const gearValue = () => CAT.reduce((a, c) => a + c.tiers.slice(1, S.up[c.k] + 1).reduce((b, t) => b + t.c, 0), 0) / 2;
+const estate = () => S.cash - S.loan + (S.deed ? DEED : 0) + gearValue();
+const bestScore = () => { try { return +localStorage.getItem(BEST_KEY) || 0; } catch (e) { return 0; } };
+const row = (a, b, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + a + '</td><td>' + b + '</td></tr>';
 function openShop(between) {
   if (!between) { if (S.mode !== 'play') return; S.mode = 'shop'; if (engine) engine.g.gain.value = 0; }
-  let h = '<div class="row"><div><h2>Supply Catalog</h2><p class="sub">' + (between ? 'Winter. Next lease: ' + money(leaseFor(S.season)) + ', due at the end of season ' + S.season + '.' : 'Delivered to the claim the moment you pay.') + '</p></div><div style="text-align:right"><span class="lbl" style="color:#6b5a3a">Cash</span><div class="big" style="font-size:30px">' + money(S.cash) + '</div></div></div><div class="grid">';
+  let h = '<div class="row"><div><h2>Supply Catalog</h2><p class="sub">' + (between ? 'Winter. ' + (S.deed ? 'No lease to make' : 'Next lease: ' + money(leaseFor(S.season)) + ', due at the end of season ' + S.season) + '.' : 'Delivered to the claim the moment you pay.') + '</p></div><div style="text-align:right"><span class="lbl" style="color:#6b5a3a">Cash</span><div class="big" style="font-size:30px">' + money(S.cash) + '</div></div></div>';
+  let sec = '';
   for (const cat of CAT) {
     const lv = S.up[cat.k], cur = cat.tiers[lv], nx = cat.tiers[lv + 1], locked = cat.req && S.up[cat.req] < (cat.reqLv || 1);
-    h += '<div class="card"><div class="row"><h3>' + cat.name + '</h3><div class="pips">' + cat.tiers.slice(1).map((t, i) => '<i class="' + (i < lv ? 'on' : '') + '"></i>').join('') + '</div></div><div class="pic">' + icon(cat.k, lv || +(cur.n === 'None'), cur.n === 'None' || locked) + '<div class="own">' + cur.n + '</div><div class="sub">' + cur.d + '</div></div>';
+    if (cat.sec) { h += (sec ? '</div>' : '') + '<h3 class="sec">' + cat.sec + '</h3><div class="grid">'; sec = cat.sec; }
+    h += '<div class="card' + (cat.k === 'land' ? ' feat' : '') + '"><div class="row"><h3>' + cat.name + '</h3><div class="pips">' + cat.tiers.slice(1).map((t, i) => '<i class="' + (i < lv ? 'on' : '') + '"></i>').join('') + '</div></div><div class="pic">' + icon(cat.k, lv || +(cur.n === 'None'), cur.n === 'None' || locked) + '<div class="own">' + cur.n + '</div><div class="sub">' + cur.d + '</div></div>';
     if (nx) h += '<div class="next"><div class="row"><b>' + nx.n + '</b><button class="btn" data-buy="' + cat.k + '"' + (S.cash < nx.c || locked ? ' disabled' : '') + '>' + money(nx.c) + '</button></div><div class="sub">' + (locked ? cat.reqMsg || 'Needs a sluice box first.' : nx.d) + '</div></div>';
-    else h += '<div class="next sub">Top of the line.</div>';
+    else h += '<div class="next sub">' + (cat.k === 'land' ? 'The whole claim is under lease.' : 'Top of the line.') + '</div>';
     h += '</div>';
   }
+  h += '</div><h3 class="sec">Town</h3><div class="grid">';
+  h += '<div class="card"><h3>The Deed</h3><div class="own">' + (S.deed ? 'The ground is yours' : 'Leased ground') + '</div><div class="sub">' + (S.deed ? 'No lease at freeze-up, ever again. The deed sells for what you paid when you retire.' : 'Own the claim and the lease stops for good. Land holds its price: the deed sells for what you paid when you retire.' + (S.loan > 0 ? ' The landowner will not sell while the bank holds a note on you.' : '')) + '</div>' + (S.deed ? '' : '<div class="next"><div class="row"><b>Title to the land</b><button class="btn" ' + (S.cash < DEED || S.loan > 0 ? 'disabled ' : '') + 'data-buy="deed">' + money(DEED) + '</button></div></div>') + '</div>';
   { const room = Math.max(0, creditFor(S.season) - S.loan), bor = Math.min(LOAN_STEP, room), rep = Math.min(LOAN_STEP, S.loan, Math.max(0, S.cash));
     h += '<div class="card"><h3>The Bank</h3><div class="own">' + (S.loan > 0 ? 'Owed ' + money(S.loan) : 'No debt') + '</div><div class="sub">Lends up to ' + money(creditFor(S.season)) + '. ' + LOAN_RATE * 100 + '% interest every 30 days. Due at freeze-up: that interest plus a tenth of the balance' + (S.loan > 0 ? ', ' + money(loanDue()) + ' so far' : '') + '.</div><div class="next"><div class="row"><b>Borrow</b><button class="btn" data-buy="borrow"' + (bor < 1 ? ' disabled' : '') + '>+' + money(bor || LOAN_STEP) + '</button></div>' + (S.loan > 0 ? '<div class="row" style="margin-top:6px"><b>Pay down</b><span><button class="btn" data-buy="repay"' + (rep < 1 ? ' disabled' : '') + '>' + money(rep || Math.min(LOAN_STEP, S.loan)) + '</button> <button class="btn" data-buy="repayall"' + (S.cash < S.loan ? ' disabled' : '') + '>All</button></span></div>' : '') + '</div></div>'; }
-  h += '<div class="card" style="background:#2b2115;color:#efe2c4"><h3 style="color:#f4c430">The Deed</h3><div class="own">' + (S.won ? 'This ground is yours.' : 'Buy the claim outright') + '</div><div class="sub" style="color:#c9b78d">' + (S.won ? 'No landlord. Mine it out at your leisure.' : 'No more lease, ever. This is the goal.' + (S.loan > 0 ? ' The landowner will not sell while the bank holds a note on you.' : '')) + '</div>' + (S.won ? '' : '<div class="next" style="border-color:#6b5a3a"><div class="row"><b>Title to the land</b><button class="btn" ' + (S.cash < DEED || S.loan > 0 ? 'disabled' : 'style="background:#f4c430;color:#2b2115"') + ' data-buy="deed">' + money(DEED) + '</button></div></div>') + '</div>';
+  { const e = estate(), can = e >= RETIRE;
+    h += '<div class="card" style="background:#2b2115;color:#efe2c4"><h3 style="color:#f4c430">Retirement</h3><div class="own">Your outfit is worth ' + money(e) + '</div><div class="sub" style="color:#c9b78d">Cash, the deed, and your gear sold at half price, less the bank. Sell up with ' + money(RETIRE) + ' or better and you are done: every dollar past it is your score.</div><div class="next" style="border-color:#6b5a3a"><div class="row"><b>' + (can ? 'Score ' + money(e - RETIRE) : money(RETIRE - e) + ' short') + '</b>' + (between ? '<button class="btn" ' + (can ? 'style="background:#f4c430;color:#2b2115"' : 'disabled') + ' data-buy="retire">Retire</button>' : '') + '</div>' + (between ? '' : '<div class="sub" style="color:#c9b78d">Sell up in the winter catalog, after freeze-up.</div>') + '</div></div>'; }
   h += '</div><div class="btns"><button class="btn" id="mA">' + (between ? 'Start season ' + S.season : 'Back to work') + '</button></div>';
   showModal(h);
   $('mA').onclick = () => { if (between) startSeason(); else { hideModal(); S.mode = 'play'; } };
@@ -1124,29 +1152,38 @@ function openShop(between) {
       if (k === 'borrow' ? amt < 1 : amt > -0.005 || (k === 'repayall' && S.cash < S.loan)) return;
       S.loan += amt; S.cash += amt; if (amt < 0) S.int = Math.max(0, S.int + amt); if (S.loan < 1) { S.cash -= S.loan; S.loan = 0; } sfx('buy'); S.mode = between ? 'summary' : 'play'; openShop(between); return;
     }
-    if (k === 'deed') { S.cash -= DEED; S.won = true; sfx('nugget'); save(); showWin(between); return; }
+    if (k === 'retire') { if (b.dataset.sure) showRetire(); else { b.dataset.sure = 1; b.textContent = 'Sure? For good'; } return; }
+    if (k === 'deed') { S.cash -= DEED; S.deed = true; sfx('nugget'); S.mode = between ? 'summary' : 'play'; openShop(between); return; }
     const cat = CAT.find(c => c.k === k), nx = cat.tiers[S.up[k] + 1];
     if (!nx || S.cash < nx.c) return;
     S.cash -= nx.c; S.up[k]++; sfx('buy'); applyUpgrades();
     S.mode = between ? 'summary' : 'play'; openShop(between);
   };
 }
-function showWin(between) {
-  showModal('<h1>The claim is yours.</h1><p class="sub">Season ' + S.season + '. ' + ozs(S.stats.career) + ' of gold out of the ground, and the deed in your pocket. No more lease.</p><p>There is still gold down there if you want it.</p><div class="btns"><button class="btn" id="mA">Keep mining</button></div>');
-  $('mA').onclick = () => { S.mode = between ? 'summary' : 'play'; openShop(between); };
+function showRetire() {
+  const e = estate(), score = Math.round(e - RETIRE), best = bestScore();
+  S.mode = 'over'; sfx('nugget');
+  try { localStorage.removeItem(SAVE_KEY); if (score > best) localStorage.setItem(BEST_KEY, score); } catch (err) {}
+  let h = '<h1>Retired.</h1><p class="sub">' + S.season + ' season' + (S.season > 1 ? 's' : '') + ' on the creek and ' + ozs(S.stats.career) + ' of gold out of the ground.</p><table class="ledger">' + row('Cash in the bank', money(S.cash)) + row('The outfit, sold at half price', money(gearValue()));
+  if (S.deed) h += row('The deed, sold', money(DEED));
+  if (S.loan > 0) h += row('The bank, paid off', '<span class="neg">' + money(-S.loan) + '</span>');
+  h += row('What you leave with', money(e)) + row('Enough to live on', '<span class="neg">' + money(-RETIRE) + '</span>') + row('Final score', money(score), 'tot') + '</table>';
+  h += '<p class="sub">' + (score > best ? (best ? 'Your best yet. The old mark was ' + money(best) + '.' : 'That is the mark to beat.') : 'Your best is still ' + money(best) + '.') + '</p><div class="btns"><button class="btn" id="mA">Stake a new claim</button></div>';
+  showModal(h); $('mA').onclick = () => location.reload();
 }
 const HELP = '<div class="keys">' + [
   ['A / D', 'walk or drive'], ['W / Space', 'jump · hold W into a sheer bank to scramble up · ladder'], ['Left mouse', 'dig — or dump the excavator bucket'], ['Right mouse', 'pour out what you carry'],
   ['F', 'scoop up loose dirt'], ['Q', 'prospect the ground here'], ['E', 'pan at the tub, get in or out of a machine'], ['W in the truck', 'tip the bed'],
-  ['R', 'recover a stuck machine to the road'], ['H', 'empty-handed: hop between the cut and your diggings'], ['In the dozer', 'the blade follows the mouse height · click drops the ripper'], ['Q in the excavator', 'swap bucket and rock breaker'], ['B', 'supply catalog'], ['Mouse wheel', 'zoom']].map(k => '<div><kbd>' + k[0] + '</kbd> ' + k[1] + '</div>').join('') + '</div>';
+  ['R', 'recover a stuck machine to the road'], ['H', 'empty-handed: hop between the cut and your diggings'], ['In the dozer', 'the blade follows the mouse height · click drops the ripper'], ['Q in the excavator', 'swap bucket and rock breaker'], ['B', 'supply catalog'], ['Esc', 'this page · end the season early'], ['Mouse wheel', 'zoom']].map(k => '<div><kbd>' + k[0] + '</kbd> ' + k[1] + '</div>').join('') + '</div>';
 function showHelp() {
   if (S.mode !== 'play') return; S.mode = 'help'; if (engine) engine.g.gain.value = 0;
-  showModal('<h2>How a season goes</h2><p><b>Prospect</b> to find rich ground. <b>Dig</b> it. <b>Haul</b> it to the cut and dump it over the edge. <b>Wash</b> it for gold. Cover the lease before freeze-up and spend the profit on bigger iron.</p>' + HELP + '<div class="btns"><button class="btn" id="mA">Back to work</button></div>');
+  showModal('<h2>How a season goes</h2><p><b>Prospect</b> to find rich ground. <b>Dig</b> it. <b>Haul</b> it to the cut and dump it over the edge. <b>Wash</b> it for gold. Cover the lease before freeze-up and spend the profit on bigger iron.</p>' + HELP + '<div class="btns"><button class="btn" id="mA">Back to work</button><button class="btn ghost" id="mE">End the season now</button></div>');
   $('mA').onclick = () => { hideModal(); S.mode = 'play'; };
+  $('mE').onclick = () => { if ($('mE').dataset.sure) endSeason(); else { $('mE').dataset.sure = 1; $('mE').textContent = 'Sure? Whatever is unwashed stays unwashed'; } };
 }
 function showTitle() {
   const sv = hasSave();
-  showModal('<p class="lbl" style="color:#8a6d2f">A gold mining season</p><h1>PAYSTREAK</h1><p style="font-size:16px;max-width:60ch">A tract of land is leased to you for the season. Find the gold, move the dirt, wash it out, and make the lease before the creek freezes. Whatever is left buys bigger iron for next year.</p>' + HELP + '<div class="btns">' + (sv ? '<button class="btn" id="mC">Continue</button><button class="btn ghost" id="mA">New claim</button>' : '<button class="btn" id="mA">Stake the claim</button>') + '</div>');
+  showModal('<p class="lbl" style="color:#8a6d2f">A gold mining season</p><h1>PAYSTREAK</h1><p style="font-size:16px;max-width:60ch">A tract of land is leased to you for the season. Find the gold, move the dirt, wash it out, and make the lease before the creek freezes. Whatever is left buys bigger iron for next year. Build the outfit up to <b>' + money(RETIRE) + '</b> and you can retire: every dollar past that is your score.' + (bestScore() ? ' Best so far: <b>' + money(bestScore()) + '</b>.' : '') + '</p>' + HELP + '<div class="btns">' + (sv ? '<button class="btn" id="mC">Continue</button><button class="btn ghost" id="mA">New claim</button>' : '<button class="btn" id="mA">Stake the claim</button>') + '</div>');
   $('modal').style.background = 'rgba(10,8,5,.22)'; // the title sits on the poster itself
   $('mA').onclick = () => { audioInit(); boot(false); };
   if (sv) $('mC').onclick = () => { audioInit(); boot(true); };
@@ -1269,12 +1306,19 @@ function drawPlant(time) {
     // hopper plates
     ctx.lineCap = 'round'; ctx.strokeStyle = ST2; ctx.lineWidth = 0.22; for (const s of plantSegs.slice(1)) line(s[0], s[1], s[2], s[3]);
     ctx.strokeStyle = '#7b828c'; ctx.lineWidth = 0.11; for (const s of plantSegs.slice(1)) line(s[0], s[1], s[2], s[3]);
-    if (S.up.crush) DRUMS_X.forEach((x, i) => {
+    DRUMS_X.forEach((x, i) => {
       const a = time * (i ? -5 : 5), jx = shakeFx > 0 ? rand(-0.02, 0.02) : 0;
       ctx.fillStyle = ST2; circ(x + jx, DRUM_Y, DRUM_R + 0.03); ctx.fillStyle = ST1; circ(x + jx, DRUM_Y, DRUM_R - 0.16); ctx.fillStyle = Y1;
       for (let t = 0; t < 8; t++) { const q = a + t * 0.785; circ(x + jx + Math.cos(q) * (DRUM_R - 0.07), DRUM_Y + Math.sin(q) * (DRUM_R - 0.07), 0.07); }
       ctx.fillStyle = '#22252a'; circ(x + jx, DRUM_Y, 0.12);
     });
+    if (S.up.crush) { // jaw crusher in the throat: a fixed plate, a swing jaw worked by a flywheel
+      const w = Math.sin(time * 14) * 0.07, fa = time * 7;
+      ctx.lineCap = 'butt'; ctx.strokeStyle = Y2; ctx.lineWidth = 0.3; line(26.45, 1.82, 27.25, 2.52); ctx.strokeStyle = Y1; ctx.lineWidth = 0.2; line(26.45, 1.82, 27.25, 2.52);
+      ctx.strokeStyle = ST2; ctx.lineWidth = 0.3; line(29.2, 1.95, 28.55 + w, 2.55); ctx.strokeStyle = ROD; ctx.lineWidth = 0.07; line(29.08, 1.9, 28.43 + w, 2.5);
+      ctx.fillStyle = ST2; circ(29.45, 1.85, 0.46); ctx.fillStyle = Y1; circ(29.45, 1.85, 0.36); ctx.fillStyle = ST2; circ(29.45, 1.85, 0.26);
+      ctx.strokeStyle = Y1; ctx.lineWidth = 0.07; for (let q = 0; q < 3; q++) line(29.45, 1.85, 29.45 + Math.cos(fa + q * 2.094) * 0.3, 1.85 + Math.sin(fa + q * 2.094) * 0.3);
+    }
   }
   // wash tub
   ctx.fillStyle = '#5a4126'; ctx.fillRect(TUB_X0 - 0.1, 4.45, 0.2, 1.55);
@@ -1285,18 +1329,12 @@ function drawPlant(time) {
     ctx.fillStyle = '#3f7a5a'; poly([10.1 + j, 5.0, 12.9 + j, 5.2, 12.9 + j, 5.4, 10.1 + j, 5.2]); ctx.fill();
     ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 0.03; for (let k = 0; k < 5; k++) line(10.3 + j + k * 0.5, 5.03 + k * 0.036, 10.7 + j + k * 0.5, 5.06 + k * 0.036);
   }
-  if (S.up.smelt) {
-    ctx.fillStyle = '#5f2c20'; ctx.fillRect(7.5, 3.1, 0.5, 1.2); ctx.fillStyle = '#8a4330'; ctx.fillRect(7.0, 4.3, 1.8, 1.7); ctx.fillStyle = '#6a3024'; ctx.fillRect(8.35, 4.3, 0.45, 1.7); ctx.fillStyle = '#a65a43'; ctx.fillRect(7.0, 4.3, 1.8, 0.09);
-    ctx.strokeStyle = '#6a3024'; ctx.lineWidth = 0.03; for (let y = 4.7; y < 6; y += 0.32) line(7.0, y, 8.35, y);
-    ctx.fillStyle = 'rgba(255,' + (140 + Math.sin(time * 7) * 40 | 0) + ',40,.95)'; ctx.fillRect(7.4, 5.1, 1.0, 0.6);
-    ctx.fillStyle = '#ffd23f'; ctx.fillRect(9.0, 5.82, 0.5, 0.18); ctx.fillRect(9.12, 5.64, 0.5, 0.18);
-  }
 }
 function drawSluiceWater(time) {
   if (!S.up.sluice) return;
   ctx.fillStyle = 'rgba(150,205,214,.42)'; poly([SA.x + SN.x * 0.22, SA.y + SN.y * 0.22, SB.x + SN.x * 0.2, SB.y + SN.y * 0.2, SB.x, SB.y, SA.x, SA.y]); ctx.fill();
   ctx.strokeStyle = 'rgba(235,248,255,.55)'; ctx.lineWidth = 0.04; ctx.lineCap = 'round';
-  for (let i = 0; i < 34; i++) { const s = (time * 2.8 + i * SLEN / 34) % SLEN, h = 0.12 + 0.06 * Math.sin(i * 5.3), x = SA.x + SU.x * s + SN.x * h, y = SA.y + SU.y * s + SN.y * h; line(x, y, x + SU.x * 0.3, y + SU.y * 0.3); }
+  for (let i = 0; i < 34; i++) { const s = (time * flow() + i * SLEN / 34) % SLEN, h = 0.12 + 0.06 * Math.sin(i * 5.3), x = SA.x + SU.x * s + SN.x * h, y = SA.y + SU.y * s + SN.y * h; line(x, y, x + SU.x * 0.3, y + SU.y * 0.3); }
   ctx.fillStyle = 'rgba(150,205,240,.4)'; ctx.fillRect(SB.x - 0.35, SB.y, 0.4, PIT_Y - SB.y);
   ctx.strokeStyle = 'rgba(150,205,240,.6)'; ctx.lineWidth = 0.06; for (let k = 0; k < 3; k++) line(28.7, 3.6, 28.5 - k * 0.15, 3.95);
   for (const f of flakes) { ctx.fillStyle = Math.sin(time * 9 + f.x * 40) > 0.3 ? '#fff6b0' : '#ffd23f'; ctx.globalAlpha = Math.min(1, f.life); circ(f.x, f.y, 0.04); }
@@ -1378,12 +1416,12 @@ const icon = (() => {
         + Array.from({ length: big ? 9 : 5 }, (q, i) => { const x = 14 + i * (big ? 5 : 9); return ln('M' + x + ' ' + (18 + (x - 9) * 0.28) + 'v2.4', ST2, 1.1); }).join('')
         + (big ? pa('M1 1H25L21 14H5Z', Y1) + pa('M4 11H22L21 14H5Z', Y2) + [7, 11, 15, 19].map(x => ln('M' + x + ' 2.5V9', Y2, 1)).join('') + ln('M28 9L58 17.5', ST1, 1.3) + [34, 42, 50].map(x => ci(x, 14 + (x - 28) * 0.28, 0.9, WA) + ci(x - 1, 17 + (x - 28) * 0.28, 0.7, WA)).join('')
           : pa('M3 5H19L16 15H6Z', ST1) + pa('M3 5H7L8 15H6Z', LT)); },
-    crush: () => gnd() + rc(15, 37, 6, 5, ST2) + rc(40, 37, 6, 5, ST2) + pa('M25 3l6 -2 5 4 -3 5 -7 -1Z', '#8d8f8a') + pa('M34 7l4 -1 2 4 -4 2Z', '#a9a08c') + rc(11, 10, 38, 28, Y1, 2) + rc(11, 33, 38, 5, Y2, 2) + pa('M19 10H41L33 34H27Z', ST2) + ln('M20.5 11L28 33M39.5 11L32 33', ROD, 2)
-      + pa('M27 15l4 -1 2 3 -3 3 -3 -1Z', '#8d8f8a') + [[29, 40.5, 1.3], [32.5, 41, 1.1], [31, 38.6, 1], [34.5, 40.6, 0.9]].map(p => ci(p[0], p[1], p[2], '#8d8f8a')).join('') + ci(50, 22, 9.5, ST2) + ci(50, 22, 7, ST1) + ln('M50 15.5V28.5M43.5 22H56.5', ST2, 1.4) + ci(50, 22, 2.2, ROD),
+    crush: lv => { const roll = x => ci(x, 27, 9.5, ST2) + ci(x, 27, 6.5, ST1) + [0, 1, 2, 3, 4, 5, 6, 7].map(q => ci(x + Math.cos(q * 0.785) * 8, 27 + Math.sin(q * 0.785) * 8, 1.3, Y1)).join('') + ci(x, 27, 2, ST2);
+      return lv ? gnd() + rc(15, 37, 6, 5, ST2) + rc(40, 37, 6, 5, ST2) + pa('M25 3l6 -2 5 4 -3 5 -7 -1Z', '#8d8f8a') + pa('M34 7l4 -1 2 4 -4 2Z', '#a9a08c') + rc(11, 10, 38, 28, Y1, 2) + rc(11, 33, 38, 5, Y2, 2) + pa('M19 10H41L33 34H27Z', ST2) + ln('M20.5 11L28 33M39.5 11L32 33', ROD, 2)
+      + pa('M27 15l4 -1 2 3 -3 3 -3 -1Z', '#8d8f8a') + [[29, 40.5, 1.3], [32.5, 41, 1.1], [31, 38.6, 1], [34.5, 40.6, 0.9]].map(p => ci(p[0], p[1], p[2], '#8d8f8a')).join('') + ci(50, 22, 9.5, ST2) + ci(50, 22, 7, ST1) + ln('M50 15.5V28.5M43.5 22H56.5', ST2, 1.4) + ci(50, 22, 2.2, ROD)
+        : gnd() + rc(9, 37, 6, 5, ST2) + rc(49, 37, 6, 5, ST2) + ln('M6 8L21 19M58 8L43 19', ST1, 3) + rc(8, 16, 48, 22, ST1, 2) + rc(8, 33, 48, 5, ST2, 2) + roll(22.5) + roll(41.5) + pa('M28 9l5 -2 4 3 -2 5 -6 -1Z', '#8d8f8a') + ci(32, 40.5, 1.1, '#8d8f8a') + ci(29.5, 40, 0.9, '#8d8f8a'); },
     shake: lv => lv === 0 ? pan(6, '#26282c') : gnd() + rc(12, 36, 4, 6, ST2) + rc(48, 36, 4, 6, ST2) + rc(8, 32, 48, 5, Y1, 1.2) + rc(8, 35, 48, 2, Y2, 1) + pa('M5 15L59 9V26L5 32Z', '#5e6b78') + pa('M5 29.5L59 23.5V26L5 32Z', '#333d48')
       + [0, 1, 2, 3].map(i => ln('M9 ' + (18.5 + i * 3) + 'L55 ' + (13.4 + i * 3), '#333d48', 0.8)).join('') + ln('M28 14.4L55 11.4', AUD, 2.6) + ln('M28 14.4L55 11.4', AU, 1.5),
-    smelt: () => gnd() + rc(19, 1, 10, 12, '#6f3a2c') + rc(17, 1, 14, 3, ST2, 1) + rc(10, 12, 30, 30, '#8a4a36', 2) + rc(32, 12, 8, 30, '#6f3a2c', 2) + ln('M10 19H40M10 26H40M18 12V19M30 12V19M24 19V26M36 19V26', '#5a2e24', 0.8)
-      + pa('M17 42V31Q25 22 33 31V42Z', ST2) + pa('M19.5 42Q20.5 33 25 29.5Q29.5 34 30.5 42Z', '#f08a2c') + pa('M22.5 42Q23.5 37 25 35Q27 38 27.5 42Z', AU) + [[44, 42], [47, 37]].map(p => pa('M' + p[0] + ' ' + p[1] + 'l1.8 -5h10l1.8 5Z', AUD) + pa('M' + (p[0] + 1) + ' ' + (p[1] - 0.6) + 'l1.3 -3.8h9l1.3 3.8Z', AU) + pa('M' + (p[0] + 2.3) + ' ' + (p[1] - 4.4) + 'h9l.5 1.4h-10Z', '#fff6c2')).join(''),
   };
   return (k, lv, off) => '<svg class="ic' + (off ? ' off' : '') + '" viewBox="0 0 64 48">' + D[k](lv) + '</svg>';
 })();
@@ -1655,13 +1693,13 @@ function coachText() {
 }
 function updateHud() {
   if (!booted) return;
-  const lease = (S.won ? 0 : leaseFor(S.season)) + loanDue(), val = S.gold * saleMult(), t = Math.max(0, S.t);
+  const lease = (S.deed ? 0 : leaseFor(S.season)) + loanDue(), val = S.gold * saleMult(), t = Math.max(0, S.t);
   $('hSeason').textContent = 'Season ' + S.season; $('hDay').textContent = 'Day ' + Math.min(120, 1 + Math.floor((1 - t / SEASON_LEN) * 120)) + ' of 120';
   $('bTime').style.width = (100 * (1 - t / SEASON_LEN)) + '%';
   $('hTime').textContent = Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0'); $('hTime').style.color = t < 60 ? '#e0604a' : '';
   $('hGold').textContent = ozs(S.gold); $('hGoldUsd').textContent = money(val); $('hPrice').textContent = money(S.price) + '/oz';
   $('bLease').style.width = Math.min(100, 100 * val / (lease || 1)) + '%'; $('bLease').style.background = val >= lease ? '#8fc45a' : '#ffd23f';
-  $('hLease').textContent = !lease ? 'Deed held — no lease' : (S.loan > 0 ? (S.won ? 'Bank ' : 'Lease + bank ') : 'Lease ') + (val >= lease ? 'covered ✓ ' : 'due ') + money(lease);
+  $('hLease').textContent = !lease ? 'Deed held — no lease' : (S.loan > 0 ? (S.deed ? 'Bank ' : 'Lease + bank ') : 'Lease ') + (val >= lease ? 'covered ✓ ' : 'due ') + money(lease);
   $('hConc').textContent = S.up.sluice ? 'concentrate ' + money(S.conc * saleMult()) : '';
   $('hCash').textContent = money(S.cash); $('hTail').textContent = Math.round(S.tail / YD) + ' yd · ' + money(-S.tail / YD * TAIL_FEE);
   tubCount = 0; for (const ch of chunks) if (inWash(ch)) tubCount++;
@@ -1715,7 +1753,7 @@ function tick() {
   tickPlant(); tickCollapse(); tickSettle();
   for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.life -= DT; p.vy += p.g * DT; p.x += p.vx * DT; p.y += p.vy * DT; if (p.life <= 0) { parts[i] = parts[parts.length - 1]; parts.pop(); } }
   for (let i = floaters.length - 1; i >= 0; i--) if ((floaters[i].life -= DT) <= 0) floaters.splice(i, 1);
-  if (S.t <= 60 && !S.warned) { S.warned = 1; toast('<b>One minute to freeze-up.</b> Get your dirt washed and your concentrate panned.', 6000); sfx('horn'); }
+  if (S.t <= 60 && !S.warned) { S.warned = 1; toast('<b>One minute to freeze-up.</b> Get your dirt washed and your concentrate panned. Done already? <kbd>Esc</kbd> ends the season early.', 7000); sfx('horn'); }
   for (const k in edge) delete edge[k];
   if (S.t <= 0) endSeason();
 }
@@ -1733,7 +1771,7 @@ function frame(ts) {
 }
 // debug / test handle
 const dbg = { rescued: 0, packed: 0 };
-window.G = { dbg, loanDue, field, YD, BPC, S, PL, VEHS, chunks, world, spawnChunk, setCell, solid, surfY, digCircle, collapseQ, enterVehicle, exitVehicle, cam, keys, edge, mouse, typ, gold, known, tick, endSeason, openShop, CAT, icon, applyUpgrades, startSeason, boot, save, render, COLS, ROWS, CS, Y0 };
+window.G = { dbg, discPen, estate, loanDue, field, YD, BPC, S, PL, VEHS, chunks, world, spawnChunk, setCell, solid, surfY, digCircle, collapseQ, enterVehicle, exitVehicle, cam, keys, edge, mouse, typ, gold, known, tick, endSeason, openShop, CAT, icon, applyUpgrades, startSeason, boot, save, render, COLS, ROWS, CS, Y0 };
 // ---------- self-check: open index.html?selftest
 function selfTest() {
   const fails = [], ok = (c, m) => { if (!c) fails.push(m); }, run = n => { for (let i = 0; i < n; i++) tick(); };
@@ -1764,8 +1802,17 @@ function selfTest() {
   S.up.sluice = 1; S.up.crush = 1; applyUpgrades();
   for (let i = 0; i < 12; i++) spawnChunk(28 + (i % 4) * 0.5, -1 - (i >> 2) * 0.5, { gold: 10, kind: K_ROCK });
   run(1800);
-  ok(Math.abs(S.conc - 12 * 10 * REC.crushed) < 0.5, 'crusher + sluice must recover 88%, got ' + S.conc.toFixed(1));
+  ok(Math.abs(S.conc - 12 * 10 * REC.sluice) < 0.5, 'jaw, rolls and sluice must recover the sluice rate from rock, got ' + S.conc.toFixed(1));
   ok(chunks.length === 0 && S.tail === 12, 'tailings must wash away, left ' + chunks.length);
+  // the plant's pace is the feed rolls: 80 balls of dirt at 5 a second cannot be through in 8 seconds, and none may be left after 40; raw rock is slower still
+  S.up.crush = 0; applyUpgrades(); S.conc = 0; S.tail = 0;
+  for (let i = 0; i < 80; i++) spawnChunk(26.5 + (i % 8) * 0.3, -3 + (i >> 3) * 0.3, { gold: 1, kind: K_DIRT });
+  run(480); const t8 = S.tail; run(1920);
+  ok(t8 > 15 && t8 <= FEED[1] * 8 && S.tail === 80 && chunks.length === 0, 'sluice box must wash at the pace of its rolls and never jam: ' + t8 + ' in 8 s, ' + S.tail + ' in 40 s, left ' + chunks.length);
+  S.tail = 0; for (let i = 0; i < 20; i++) spawnChunk(27 + (i % 5) * 0.3, -1 + (i / 5 | 0) * 0.3, { gold: 1, kind: K_ROCK });
+  run(480); ok(S.tail > 4 && S.tail <= ROCK_FEED * 8, 'raw rock must crawl through the rolls, washed ' + S.tail + ' in 8 s'); run(900); ok(chunks.length === 0, 'rock must clear the rolls, left ' + chunks.length);
+  { const r0 = surfY(60) + 3, pin = discPen(60, r0, 0.5), pout = discPen(60, surfY(60) - 2, 0.5); ok(pin > 0 && pout === 0 && discPen(60.02, r0, 0.5) !== pin, 'bucket depth in the ground must be zero in the air and change smoothly underground'); }
+  S.cash = 1000; S.loan = 400; S.deed = true; S.up.sluice = 2; S.up.crush = 1; ok(Math.abs(estate() - (1000 - 400 + DEED + gearValue())) < 1e-6 && gearValue() >= (500 + 3200 + 1500) / 2, 'estate must be cash, deed and gear at half price, less the bank'); S.deed = false; S.cash = 0; S.loan = 0;
   S.gold = 1000; S.conc = 0; S.tail = 0; S.t = 0; S.loan = 1000; S.intN = 0; run(1);
   ok(S.mode === 'summary' && Math.abs(S.loan - 900) < 0.01 && Math.abs(S.cash - (1000 * saleMult() - 300 - (1000 * Math.pow(1 + LOAN_RATE, 4) - 900))) < 1, 'season must settle gold sale minus lease minus the bank (four interest marks and a tenth), loan left ' + S.loan.toFixed(2));
   for (const c of CAT) c.tiers.forEach((t, i) => { const s = icon(c.k, i || +(t.n === 'None')); if (new DOMParser().parseFromString(s, 'image/svg+xml').querySelector('parsererror') || /NaN|undefined/.test(s)) fails.push('icon ' + c.k + i); });
