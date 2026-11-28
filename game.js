@@ -1106,7 +1106,7 @@ function openShop(between) {
   let h = '<div class="row"><div><h2>Supply Catalog</h2><p class="sub">' + (between ? 'Winter. Next lease: ' + money(leaseFor(S.season)) + ', due at the end of season ' + S.season + '.' : 'Delivered to the claim the moment you pay.') + '</p></div><div style="text-align:right"><span class="lbl" style="color:#6b5a3a">Cash</span><div class="big" style="font-size:30px">' + money(S.cash) + '</div></div></div><div class="grid">';
   for (const cat of CAT) {
     const lv = S.up[cat.k], cur = cat.tiers[lv], nx = cat.tiers[lv + 1], locked = cat.req && S.up[cat.req] < (cat.reqLv || 1);
-    h += '<div class="card"><div class="row"><h3>' + cat.name + '</h3><div class="pips">' + cat.tiers.slice(1).map((t, i) => '<i class="' + (i < lv ? 'on' : '') + '"></i>').join('') + '</div></div><div class="own">' + cur.n + '</div><div class="sub">' + cur.d + '</div>';
+    h += '<div class="card"><div class="row"><h3>' + cat.name + '</h3><div class="pips">' + cat.tiers.slice(1).map((t, i) => '<i class="' + (i < lv ? 'on' : '') + '"></i>').join('') + '</div></div><div class="pic">' + icon(cat.k, lv || +(cur.n === 'None'), cur.n === 'None' || locked) + '<div class="own">' + cur.n + '</div><div class="sub">' + cur.d + '</div></div>';
     if (nx) h += '<div class="next"><div class="row"><b>' + nx.n + '</b><button class="btn" data-buy="' + cat.k + '"' + (S.cash < nx.c || locked ? ' disabled' : '') + '>' + money(nx.c) + '</button></div><div class="sub">' + (locked ? cat.reqMsg || 'Needs a sluice box first.' : nx.d) + '</div></div>';
     else h += '<div class="next sub">Top of the line.</div>';
     h += '</div>';
@@ -1304,6 +1304,89 @@ function drawSluiceWater(time) {
 }
 // ---------- machines: three flat inks each (base, shade, highlight), light from the upper left, outline in the panel's own darker ink
 const Y1 = '#e0a21a', Y2 = '#a8700f', Y3 = '#f7c948', ST1 = '#4a4f55', ST2 = '#26282c', ROD = '#d5dadf', GLASS = '#2e4a57', GLINT = '#bfe3ea', DIRT = '#6a4a2e', DIRT2 = '#523824';
+// ---------- catalog pictures: one inline SVG per category and tier, 64 x 48 units
+const icon = (() => {
+  const rc = (x, y, w, h, f, r = 0) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="' + r + '" fill="' + f + '"/>';
+  const el = (x, y, rx, ry, f) => '<ellipse cx="' + x + '" cy="' + y + '" rx="' + rx + '" ry="' + ry + '" fill="' + f + '"/>';
+  const ci = (x, y, r, f) => el(x, y, r, r, f);
+  const pa = (d, f) => '<path d="' + d + '" fill="' + f + '"/>';
+  const ln = (d, s, w) => '<path d="' + d + '" fill="none" stroke="' + s + '" stroke-width="' + w + '" stroke-linecap="round" stroke-linejoin="round"/>';
+  const gr = (t, s) => '<g transform="' + t + '">' + s + '</g>';
+  const AU = '#ffd23f', AUD = '#4a2f00', WD = '#8a6238', WD2 = '#5c4328', WA = '#3f7f8c', INK = '#2b2115', LT = '#7b828c', TR = '#3a3e44';
+  const gnd = (y = 42) => rc(0, y, 64, 48 - y, DIRT) + rc(0, y, 64, 1.2, DIRT2);
+  const fleck = (x, y, r = 1.3) => ci(x, y, r + 0.6, AUD) + ci(x, y, r, AU);
+  const pan = (n, muck) => el(32, 26, 23, 12, ST2) + el(32, 25, 21, 10.5, LT) + el(32, 26, 19, 9, ST1) + el(33, 28, 14, 6, WA) + el(27, 29, 8, 3.2, muck)
+    + [[36, 30], [40, 27.5], [31, 31.5], [43, 30], [37, 26.5], [34, 28.5]].slice(0, n).map(p => fleck(p[0], p[1])).join('');
+  const shovel = rc(-1.5, -30, 3, 30, WD) + rc(-5, -33, 10, 3.5, WD2, 1.7) + pa('M-7 0H7V9Q7 17 0 19Q-7 17 -7 9Z', ST1) + pa('M-7 0H-2V18Q-7 16 -7 9Z', LT) + rc(-2.5, -3, 5, 4, ST2);
+  const pick = rc(-1.5, -28, 3, 46, WD) + pa('M-20 -18Q0 -34 20 -18Q0 -25 -20 -18Z', ST1) + pa('M-20 -18Q-10 -27 0 -29V-25.5Q-10 -24 -20 -18Z', LT) + rc(-3, -29, 6, 5, ST2);
+  const trk = (x, w, h) => rc(x, -h, w, h, ST2, h / 2) + rc(x + 1.5, -h + 1.5, w - 3, h - 3, TR, h / 2 - 1.5) + ci(x + h / 2, -h / 2, 2.1, ST1) + ci(x + w - h / 2, -h / 2, 2.1, ST1) + ci(x + w / 2, -h / 2, 1.5, ST1);
+  const arm = d => ln(d, Y2, 5) + gr('translate(-.5 -.6)', ln(d, Y1, 3.2));
+  const excavator = (s, big) => gr('translate(' + (32 - 6.5 * s) + ' 42) scale(' + s + ')',
+    trk(-22, 34, 8) + rc(-10, -10.5, 10, 3, ST1) + rc(-25, -21, 6, 10, ST1, 1.5) + rc(-21, -22, 22, 12, Y1, 2) + rc(-21, -13, 22, 3, Y2)
+    + [-17, -14, -11].map(x => rc(x, -19.5, 1.2, 5, Y2)).join('') + rc(-4, -28, 10, 18, Y1, 1.5) + rc(-2, -26, 7, 8, GLASS, 1) + ln('M-.5 -20L2 -24.5', GLINT, 0.9)
+    + (big ? ln('M-20 -22V-25.5H-6V-22', ST2, 0.9) : '') + ln('M5 -17L15 -29', ROD, 1.8) + arm('M2 -18L18 -36L30 -26') + arm('M30 -26L33 -13') + ci(18, -36, 1.4, ST2) + ci(30, -26, 1.4, ST2)
+    + pa('M28.5 -14H37L36.5 -6Q32 -2 27.5 -6.5Z', ST1) + pa('M27.5 -6.5l-2.4 3.4 4.2 -1.6Z', ROD));
+  const ram = s => gr('scale(' + s + ')', ci(-19, 0, 3.4, ST1) + ci(-19, 0, 1.3, ROD) + ci(19, 0, 3.2, ST1) + ci(19, 0, 1.3, ROD) + rc(2, -1.6, 15, 3.2, ROD) + rc(-17, -3.8, 20, 7.6, ST2, 2) + rc(-17, -3.8, 20, 2.4, LT, 1.2) + rc(1, -4.4, 2.6, 8.8, Y1, 1));
+  const truck = (s, big) => gr('translate(32 42) scale(' + s + ')',
+    rc(-26, -12, 51, 3.5, ST2) + pa('M-26 -30Q-12 -41 4 -30Z', DIRT) + pa('M-20 -30Q-12 -36 -3 -30Z', DIRT2) + pa('M-28 -30H6L2 -12H-22Z', Y1) + pa('M-23 -15H2.7L2 -12H-22Z', Y2)
+    + (big ? [-19, -11, -3] : [-15, -5]).map(x => ln('M' + x + ' -28L' + (x + 1.5) + ' -16', Y2, 1.2)).join('') + pa('M4 -31.5H17V-28.5H5Z', Y1)
+    + (big ? rc(8.5, -36, 2, 9, ST2) : '') + rc(8, -26, 13, 15, Y1, 1.5) + rc(12.5, -24, 7, 6.5, GLASS, 1) + ln('M14 -19.5L16.5 -23', GLINT, 0.9) + rc(19, -17.5, 8.5, 6.5, Y1, 1) + rc(19, -13, 8.5, 2, Y2) + rc(26, -16.5, 1.6, 3.6, ST2)
+    + [-17, 16].map(x => ci(x, -6, 6, ST2) + ci(x, -6, 2.6, Y1) + ci(x, -6, 1, ST2)).join(''));
+  const dozer = s => gr('translate(' + (30 - 6 * s) + ' 42) scale(' + s + ')',
+    pa('M25 0Q31 -10 38 0Z', DIRT) + trk(-20, 36, 9) + rc(-16, -18.5, 30, 10, Y1, 1.5) + rc(-16, -11, 30, 2.5, Y2) + [5, 8, 11].map(x => rc(x, -16.5, 1.2, 4.5, Y2)).join('') + rc(6, -26, 2, 8, ST2)
+    + rc(-12, -29, 13, 11, Y1, 1.5) + rc(-10, -27, 9, 7, GLASS, 1) + ln('M-8.5 -21.5L-6 -25.5', GLINT, 0.9) + rc(-14, -31, 17, 2.6, ST2, 1) + ln('M-2 -5.5L20 -8', ST1, 2.4) + ln('M8 -13L20 -15', ROD, 1.5)
+    + pa('M19.5 -23Q27 -11.5 19.5 0H24Q31 -11.5 23 -23Z', ST1) + ln('M20.6 -21.5Q26.4 -11.5 21 -1.5', LT, 1));
+  const pail = x => pa('M' + (x - 8) + ' 22Q' + x + ' 11 ' + (x + 8) + ' 22Z', DIRT) + ln('M' + (x - 8) + ' 22Q' + x + ' 2 ' + (x + 8) + ' 22', ST2, 1.3) + pa('M' + (x - 8) + ' 22H' + (x + 8) + 'L' + (x + 5.5) + ' 42H' + (x - 5.5) + 'Z', ST1)
+    + pa('M' + (x - 8) + ' 22H' + (x - 4) + 'L' + (x - 3) + ' 42H' + (x - 5.5) + 'Z', LT) + rc(x - 9, 21, 18, 2.6, ST2, 1.3);
+  const D = {
+    discover: lv => [
+      () => pan(2, DIRT),
+      () => gnd(33) + ln('M16 37Q22 41 28 37M18.5 41Q22 43.5 25.5 41', Y3, 1.1) + fleck(22, 45.5, 1.5) + ln('M47 5L25 31', ST1, 2.6) + ln('M44 4L52 8', ST2, 3.2) + rc(37, 10, 9, 6.5, Y1, 1.2) + ci(41.5, 13.2, 1.5, ST2) + el(22, 32, 11, 2.7, ST2) + el(22, 31.4, 7.5, 1.4, LT),
+      () => rc(0, 30, 64, 6, DIRT) + rc(0, 36, 64, 5, '#a58a62') + rc(0, 41, 64, 4, '#6f4033') + rc(0, 45, 64, 3, '#2f3944') + rc(0, 30, 64, 1.2, DIRT2) + fleck(40, 43.5, 1.1) + fleck(22, 44, 1.2) + fleck(47, 44.5, 0.9)
+        + ln('M32 5L17 30M32 5L47 30M23 20H41', WD2, 2.4) + rc(30, 12, 4, 34, ST2) + rc(31, 12, 2, 33, ROD) + rc(26.5, 5, 11, 9, Y1, 1.5) + rc(26.5, 11.5, 11, 2.5, Y2),
+      () => rc(0, 14, 64, 9, DIRT) + rc(0, 23, 64, 10, '#a58a62') + rc(0, 33, 64, 9, '#6f4033') + rc(0, 42, 64, 6, '#2f3944') + rc(0, 14, 64, 1.2, DIRT2) + [9, 18, 27].map(r => ln('M' + (32 - r) + ' 15A' + r + ' ' + r + ' 0 0 0 ' + (32 + r) + ' 15', '#fff6c2', 1.1)).join('')
+        + el(16, 36, 6, 2.2, AUD) + el(16, 36, 5.2, 1.6, AU) + el(47, 29, 5, 2, AUD) + el(47, 29, 4.2, 1.4, AU) + el(37, 44, 7, 2, AUD) + el(37, 44, 6.2, 1.4, AU) + ln('M32 7V2M29 3.5H35', ST2, 1.1) + rc(27.5, 6, 9, 8, Y1, 1.2) + rc(27.5, 11.5, 9, 2.5, Y2),
+    ][lv](),
+    dig: lv => lv === 0 ? gr('translate(28 30) rotate(35)', shovel) : lv === 1 ? gr('translate(33 27) rotate(-38) scale(.82)', shovel) + gr('translate(31 28) rotate(38) scale(.82)', pick) : gnd() + excavator([0.6, 0.8, 1][lv - 2], lv === 4),
+    bucket: lv => { const w = [16, 27, 42][lv], n = [2, 3, 5][lv], x0 = 32 - w / 2;
+      return rc(28.5, 3, 7, 11, ST2, 1.5) + ci(32, 6.5, 1.5, ROD) + Array.from({ length: n }, (q, i) => { const x = x0 + 4 + i * (w - 8) / (n - 1); return pa('M' + (x - 2.4) + ' 35h4.8l-2.4 8Z', ROD) + rc(x - 3, 32.5, 6, 3.5, Y1, 0.8); }).join('')
+        + pa('M' + x0 + ' 13H' + (x0 + w) + 'L' + (x0 + w - 2) + ' 34H' + (x0 + 2) + 'Z', ST1) + pa('M' + (x0 + 1.5) + ' 29H' + (x0 + w - 1.5) + 'L' + (x0 + w - 2) + ' 34H' + (x0 + 2) + 'Z', ST2) + pa('M' + (x0 + 1) + ' 15h3l.8 13h-2.6Z', LT) + rc(x0 - 1, 11, w + 2, 4, ST2, 1.2); },
+    force: lv => [
+      () => gr('translate(32 24) rotate(-24)', ram(1)),
+      () => [18, 32, 46].map(x => pa('M' + (x - 3.6) + ' 25h7.2l-3.6 17Z', ROD) + pa('M' + x + ' 25h3.6l-3.6 17Z', '#9aa1a8') + rc(x - 4.5, 18, 9, 8, Y1, 1.2) + rc(x - 4.5, 23.5, 9, 2.5, Y2)).join('') + rc(8, 8, 48, 12, ST1, 2) + rc(8, 16.5, 48, 3.5, ST2, 1.2) + rc(10, 9.5, 44, 2, LT, 1),
+      () => ln('M30 30Q47 30 47 40H62', ST2, 3.4) + rc(9, 35, 6, 4, ST2) + rc(25, 35, 6, 4, ST2) + rc(6, 16, 28, 20, Y1, 3) + rc(6, 31, 28, 5, Y2, 2) + [12, 16, 20].map(x => rc(x, 19, 1.4, 9, Y2)).join('') + rc(25, 12, 6, 5, ST1, 1)
+        + ci(47, 16, 10, ST2) + ci(47, 16, 8, '#f7eed8') + ln('M41.5 18A6 6 0 0 1 47 10', '#3c6e1d', 1.4) + ln('M47 10A6 6 0 0 1 52.5 18', '#a5371f', 1.4) + ln('M47 16L51.5 12', INK, 1.4) + ci(47, 16, 1.4, INK),
+      () => gr('translate(32 16) rotate(-18)', ram(1.3)) + gr('translate(32 33) rotate(-18)', ram(1.3)),
+    ][lv](),
+    breaker: lv => { const s = lv > 1 ? 0.95 : 0.72;
+      return pa('M9 48L14 39L27 35L41 36L51 41L54 48Z', '#d2cab8') + pa('M41 36L51 41L54 48H43Z', '#a9a08c') + ln('M32 36L30 41L34 45', INK, 1) + (lv > 1 ? ln('M32 36L39 41L38 46M30 41L23 44', INK, 1) + pa('M15 31l5 -2 -1 4Z', '#d2cab8') + pa('M47 30l5 1 -3 3Z', '#d2cab8') + pa('M9 24l3 -1 -1 3Z', '#a9a08c') : '')
+        + gr('translate(32 ' + (36 - 37 * s) + ') scale(' + s + ')', pa('M-2.6 23H2.6V32L0 37L-2.6 32Z', ROD) + pa('M-8 0H8L6 9H-6Z', ST2) + ci(0, 3.5, 1.6, ROD) + rc(-6, 8, 12, 17, Y1, 1.5) + rc(2, 8, 4, 17, Y2, 1.5) + rc(-6, 22, 12, 3, ST2, 1) + ci(-3, 12, 0.9, Y2) + ci(-3, 18, 0.9, Y2)); },
+    land: lv => rc(0, 34, 64, 14, DIRT) + [0, 1, 2].map(i => { const x = 3 + i * 20, own = i <= lv;
+      return own ? rc(x, 31, 18, 3.5, '#6d8c3f') + rc(x, 34.5, 18, 6, '#3f2d20') + rc(x, 40.5, 18, 7.5, '#a58a62') + fleck(x + 5, 44) + fleck(x + 12, 42.5, 1) + ln('M' + (x + 9) + ' 31V13', WD2, 1.4) + pa('M' + (x + 9.6) + ' 13h9l-2.5 3.2 2.5 3.2h-9Z', '#b5412f')
+        : '<rect x="' + (x + 0.6) + '" y="31" width="16.8" height="16.4" fill="none" stroke="#efe2c4" stroke-width="1" stroke-dasharray="2.4 2"/>'; }).join(''),
+    haul: lv => lv === 0 ? pail(19) + pail(45) + rc(0, 42, 64, 6, DIRT)
+      : lv === 1 ? gnd(43) + ln('M20 31L15 37M40 30L45 43', ST2, 2.2) + ln('M42 27L61 19', WD, 2.6) + pa('M15 17Q31 2 47 17Z', DIRT) + pa('M22 17Q31 9 38 17Z', DIRT2) + pa('M12 17H50L43 31H21Z', Y1) + pa('M19.5 28H44.5L43 31H21Z', Y2) + ci(14, 37.5, 5.5, ST2) + ci(14, 37.5, 2.2, ROD)
+      : gnd() + truck(lv === 2 ? 0.74 : 1, lv === 3),
+    dozer: lv => gnd() + dozer([0.62, 0.62, 0.8, 1][lv]),
+    ripper: lv => { const d = lv > 1 ? 17 : 10, y = 27 + d;
+      return rc(0, 27, 64, 21, '#6f4033') + [31, 35, 40, 44].map(q => ln('M26 ' + q + 'h9m5 0h12', '#56302a', 0.8)).join('') + pa('M0 27H25V' + (y - 2) + 'L20 ' + y + 'H0Z', DIRT) + [[5, 31], [13, 29.5], [9, 35], [17, 33], [4, 38], [14, 40], [8, 42]].filter(p => p[1] < y - 2).map(p => ci(p[0], p[1], 1.3, DIRT2)).join('') + rc(0, 27, 64, 1.2, DIRT2)
+        + rc(37, 12, 30, 15, ST2, 7.5) + rc(38.5, 13.5, 28, 12, TR, 6) + ci(44.5, 19.5, 2.4, ST1) + rc(42, 1, 24, 11, Y1, 1.5) + rc(42, 9, 24, 3, Y2) + ln('M40 10L28 13M40 18L29 19', ST1, 2.6)
+        + pa('M22.5 9h7.5V' + (y - 7) + 'Q30 ' + (y - 1) + ' 36 ' + y + 'Q24 ' + (y + 2) + ' 22.5 ' + (y - 8) + 'Z', ST1) + pa('M22.5 9h2.4V' + (y - 6) + 'Q23 ' + (y - 8) + ' 22.5 ' + (y - 8) + 'Z', LT) + pa('M30.5 ' + (y - 3.4) + 'L37 ' + (y + 0.4) + 'L29 ' + (y + 0.6) + 'Z', ROD); },
+    sluice: lv => { const big = lv > 1;
+      return gnd() + ln(big ? 'M14 20V42M33 26V42M52 31V42M14 40L33 28M33 40L52 33' : 'M16 22V42M50 32V42M16 40L50 34', WD2, 2.2) + ln('M57 32Q61 36 60 42', WA, 2.2)
+        + pa('M8 ' + (big ? 12 : 15) + 'L58 ' + (big ? 26 : 29) + 'V34L8 20Z', WD) + pa('M9 16.5L58 30.3V32L9 18.2Z', WA) + ln('M8 ' + (big ? 12 : 15) + 'L58 ' + (big ? 26 : 29), '#b08a56', 1.3)
+        + Array.from({ length: big ? 9 : 5 }, (q, i) => { const x = 14 + i * (big ? 5 : 9); return ln('M' + x + ' ' + (18 + (x - 9) * 0.28) + 'v2.4', ST2, 1.1); }).join('')
+        + (big ? pa('M1 1H25L21 14H5Z', Y1) + pa('M4 11H22L21 14H5Z', Y2) + [7, 11, 15, 19].map(x => ln('M' + x + ' 2.5V9', Y2, 1)).join('') + ln('M28 9L58 17.5', ST1, 1.3) + [34, 42, 50].map(x => ci(x, 14 + (x - 28) * 0.28, 0.9, WA) + ci(x - 1, 17 + (x - 28) * 0.28, 0.7, WA)).join('')
+          : pa('M3 5H19L16 15H6Z', ST1) + pa('M3 5H7L8 15H6Z', LT)); },
+    crush: () => gnd() + rc(15, 37, 6, 5, ST2) + rc(40, 37, 6, 5, ST2) + pa('M25 3l6 -2 5 4 -3 5 -7 -1Z', '#8d8f8a') + pa('M34 7l4 -1 2 4 -4 2Z', '#a9a08c') + rc(11, 10, 38, 28, Y1, 2) + rc(11, 33, 38, 5, Y2, 2) + pa('M19 10H41L33 34H27Z', ST2) + ln('M20.5 11L28 33M39.5 11L32 33', ROD, 2)
+      + pa('M27 15l4 -1 2 3 -3 3 -3 -1Z', '#8d8f8a') + [[29, 40.5, 1.3], [32.5, 41, 1.1], [31, 38.6, 1], [34.5, 40.6, 0.9]].map(p => ci(p[0], p[1], p[2], '#8d8f8a')).join('') + ci(50, 22, 9.5, ST2) + ci(50, 22, 7, ST1) + ln('M50 15.5V28.5M43.5 22H56.5', ST2, 1.4) + ci(50, 22, 2.2, ROD),
+    shake: lv => lv === 0 ? pan(6, '#26282c') : gnd() + rc(12, 36, 4, 6, ST2) + rc(48, 36, 4, 6, ST2) + rc(8, 32, 48, 5, Y1, 1.2) + rc(8, 35, 48, 2, Y2, 1) + pa('M5 15L59 9V26L5 32Z', '#5e6b78') + pa('M5 29.5L59 23.5V26L5 32Z', '#333d48')
+      + [0, 1, 2, 3].map(i => ln('M9 ' + (18.5 + i * 3) + 'L55 ' + (13.4 + i * 3), '#333d48', 0.8)).join('') + ln('M28 14.4L55 11.4', AUD, 2.6) + ln('M28 14.4L55 11.4', AU, 1.5),
+    smelt: () => gnd() + rc(19, 1, 10, 12, '#6f3a2c') + rc(17, 1, 14, 3, ST2, 1) + rc(10, 12, 30, 30, '#8a4a36', 2) + rc(32, 12, 8, 30, '#6f3a2c', 2) + ln('M10 19H40M10 26H40M18 12V19M30 12V19M24 19V26M36 19V26', '#5a2e24', 0.8)
+      + pa('M17 42V31Q25 22 33 31V42Z', ST2) + pa('M19.5 42Q20.5 33 25 29.5Q29.5 34 30.5 42Z', '#f08a2c') + pa('M22.5 42Q23.5 37 25 35Q27 38 27.5 42Z', AU) + [[44, 42], [47, 37]].map(p => pa('M' + p[0] + ' ' + p[1] + 'l1.8 -5h10l1.8 5Z', AUD) + pa('M' + (p[0] + 1) + ' ' + (p[1] - 0.6) + 'l1.3 -3.8h9l1.3 3.8Z', AU) + pa('M' + (p[0] + 2.3) + ' ' + (p[1] - 4.4) + 'h9l.5 1.4h-10Z', '#fff6c2')).join(''),
+  };
+  return (k, lv, off) => '<svg class="ic' + (off ? ' off' : '') + '" viewBox="0 0 64 48">' + D[k](lv) + '</svg>';
+})();
 function panel(x, y, w, h, r) {
   ctx.fillStyle = Y1; ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill();
   ctx.fillStyle = Y2; ctx.beginPath(); ctx.roundRect(x, y + h * 0.76, w, h * 0.24, [0, 0, r, r]); ctx.fill();
@@ -1650,7 +1733,7 @@ function frame(ts) {
 }
 // debug / test handle
 const dbg = { rescued: 0, packed: 0 };
-window.G = { dbg, loanDue, field, YD, BPC, S, PL, VEHS, chunks, world, spawnChunk, setCell, solid, surfY, digCircle, collapseQ, enterVehicle, exitVehicle, cam, keys, edge, mouse, typ, gold, known, tick, endSeason, openShop, applyUpgrades, startSeason, boot, save, render, COLS, ROWS, CS, Y0 };
+window.G = { dbg, loanDue, field, YD, BPC, S, PL, VEHS, chunks, world, spawnChunk, setCell, solid, surfY, digCircle, collapseQ, enterVehicle, exitVehicle, cam, keys, edge, mouse, typ, gold, known, tick, endSeason, openShop, CAT, icon, applyUpgrades, startSeason, boot, save, render, COLS, ROWS, CS, Y0 };
 // ---------- self-check: open index.html?selftest
 function selfTest() {
   const fails = [], ok = (c, m) => { if (!c) fails.push(m); }, run = n => { for (let i = 0; i < n; i++) tick(); };
@@ -1685,6 +1768,7 @@ function selfTest() {
   ok(chunks.length === 0 && S.tail === 12, 'tailings must wash away, left ' + chunks.length);
   S.gold = 1000; S.conc = 0; S.tail = 0; S.t = 0; S.loan = 1000; S.intN = 0; run(1);
   ok(S.mode === 'summary' && Math.abs(S.loan - 900) < 0.01 && Math.abs(S.cash - (1000 * saleMult() - 300 - (1000 * Math.pow(1 + LOAN_RATE, 4) - 900))) < 1, 'season must settle gold sale minus lease minus the bank (four interest marks and a tenth), loan left ' + S.loan.toFixed(2));
+  for (const c of CAT) c.tiers.forEach((t, i) => { const s = icon(c.k, i || +(t.n === 'None')); if (new DOMParser().parseFromString(s, 'image/svg+xml').querySelector('parsererror') || /NaN|undefined/.test(s)) fails.push('icon ' + c.k + i); });
   const msg = fails.length ? 'SELFTEST FAIL: ' + fails.join(' | ') : 'SELFTEST PASS';
   console.log(msg); document.title = msg; return fails;
 }
