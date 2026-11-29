@@ -9,7 +9,9 @@ await R.init();
 const CS = 0.25, COLS = 560, ROWS = 64, Y0 = -4, WORLD_W = COLS * CS;
 const PIT_X = 30, PIT_Y = 6, CLAIM_X = 40, CREEK_X = 6; // 30..40 is the hard-packed haul road where the machines park
 const SEASON_LEN = 360, OZ = 2000, DT = 1 / 60;
-const BPC = 2, HAND_BPC = 4, YD = 8, CH_R = 0.088, PEB_R = 0.06; // the shovel cuts finer: HAND_BPC balls a cell, so less land goes per swing; a dug cell breaks into BPC balls; YD balls make the "yard" the HUD and the catalog talk in
+// GRAIN: how fine the loose dirt is, in balls per ball of the first build (index.html?grain=1..4 tries another). Ball counts, ball sizes and every rate counted in balls scale with it, so yards, seconds and dollars do not.
+const GRAIN = Math.min(4, Math.max(1, Math.round(+new URLSearchParams(location.search).get('grain') || 2))), SQ = Math.sqrt(GRAIN), SP = 0.19 / SQ; // SP: spacing of balls poured side by side
+const BPC = 2 * GRAIN, HAND_BPC = 4 * GRAIN, YD = 8 * GRAIN, CH_R = 0.088 / SQ, PEB_R = 0.06 / SQ; // the shovel cuts finer: HAND_BPC balls a cell, so less land goes per swing; a dug cell breaks into BPC balls; YD balls make the "yard" the HUD and the catalog talk in
 const T_SOIL = 1, T_GRAVEL = 2, T_HARDPAN = 3, T_FRAC = 4, T_BEDROCK = 5, T_PAD = 6, T_FILL = 7, T_RUBBLE = 8, T_FROST = 9, T_REEF = 10;
 const HARD = [0, 1, 1, 2, 3, 9, 9, 1, 2, 3, 9];
 // Work an excavator bucket must put into one cell before it breaks, in soil-cells: nothing is off limits but solid bedrock and the haul road, only slow.
@@ -21,7 +23,7 @@ const BRK = [0, 1, 2.2]; // breaker tiers, as a multiple of the excavator's own 
 const K_DIRT = 0, K_ROCK = 1, K_PEBBLE = 2, K_TAIL = 3;
 const REC = { pan: 0.45, sluice: 0.85 }, TAIL_FEE = 0.5;
 // The plant is a matter of pace, not of percentages. Balls a second: what the feed rolls pass to the sluice at each sluice tier, what they manage of raw rock, and what a jaw crusher breaks ahead of them.
-const FEED = [0, 5, 14], ROCK_FEED = 2, JAW = 30, FINE_R = 0.045, HOP_CAP = 520; // HOP_CAP: balls the hopper takes before a truck holds the rest of its load
+const FEED = [0, 5 * GRAIN, 14 * GRAIN], ROCK_FEED = 2 * GRAIN, JAW = 30 * GRAIN, FINE_R = 0.045 / SQ, HOP_CAP = 440 * GRAIN; // HOP_CAP: balls the hopper takes before a truck holds the rest of its load. ponytail: rolls and jaw pass one piece a tick at most, so no rate here can beat 60 a second; batch them if GRAIN goes past 4
 // The deed ends the lease and nothing more. The game ends at retirement: cash, the deed and gear at half price, less the bank, must reach RETIRE; the rest is the score.
 const DEED = 30000, RETIRE = 75000, SAVE_KEY = 'paystreak-save-v2', BEST_KEY = 'paystreak-best';
 
@@ -465,7 +467,7 @@ function pack(i) {
   killChunk(i);
 }
 function tickSettle() {
-  for (let n = 0; n < 50 && chunks.length; n++) {
+  for (let n = 0; n < 50 * GRAIN && chunks.length; n++) {
     settleI = (settleI + 1) % chunks.length;
     const ch = chunks[settleI];
     if (ch.kind > K_ROCK || ch.x < PIT_X + 0.6 || ch.rest < 1.5 || inAnyBed(ch.x, ch.y)) continue;
@@ -611,11 +613,11 @@ function tickPlayer() {
   }
   if (mouse.r && PL.inv.length && PL.dumpT <= 0) {
     const d = Math.min(len, 1.3), sx = ox + ux * d, sy = oy + uy * d;
-    if (!solidAt(sx, sy)) { for (let k = 0; k < 2 && PL.inv.length; k++) spawnChunk(sx - uy * (k - 0.5) * 0.2, sy + ux * (k - 0.5) * 0.2, PL.inv.pop(), ux * 2.5, uy * 2.5); PL.dumpT = 0.07; sfx('drop', 0, 70); }
+    if (!solidAt(sx, sy)) { const n = Math.round(2 * SQ); for (let k = 0; k < n && PL.inv.length; k++) { const o = (k - (n - 1) / 2) * 0.2 / SQ; spawnChunk(sx - uy * o, sy + ux * o, PL.inv.pop(), ux * 2.5, uy * 2.5); } PL.dumpT = Math.max(PL.dumpT, -DT) + 0.035 * n / GRAIN; sfx('drop', 0, 70); }
   }
   if (keys.f && PL.pickT <= 0 && PL.inv.length < handCap()) {
     let n = 0;
-    for (let i = chunks.length - 1; i >= 0 && n < 3 && PL.inv.length < handCap(); i--) { const ch = chunks[i], ex = ch.x - p.x, ey = ch.y - p.y - 0.3; if (ch.kind <= K_PEBBLE && ex * ex + ey * ey < 2.6) { PL.inv.push({ gold: ch.gold, kind: ch.kind, v: ch.v }); killChunk(i); n++; } }
+    for (let i = chunks.length - 1; i >= 0 && n < 3 * GRAIN && PL.inv.length < handCap(); i--) { const ch = chunks[i], ex = ch.x - p.x, ey = ch.y - p.y - 0.3; if (ch.kind <= K_PEBBLE && ex * ex + ey * ey < 2.6) { PL.inv.push({ gold: ch.gold, kind: ch.kind, v: ch.v }); killChunk(i); n++; } }
     PL.pickT = 0.05; if (n) sfx('drop', 0, 70);
   }
   if (edge.q) PL.wantQ = 0.5; // buffered so a tap mid-stride still counts
@@ -702,11 +704,11 @@ function tickDozer(v, driven, p, vel, a, ax) {
   // loose balls in front of the blade ride along with the load
   for (let i = chunks.length - 1; i >= 0 && v.inv.length < v.cap; i--) { const ch = chunks[i]; if (ch.kind <= K_ROCK && Math.abs(ch.x - xb - f * 0.2) < 0.45 && ch.y < yb + 0.15 && ch.y > yb - d.h && ch.x > PIT_X + 0.3) { v.inv.push({ gold: ch.gold, kind: ch.kind, v: ch.v }); killChunk(i); } }
   if (v.inv.length) {
-    if (f < 0 && xb < PIT_X + 1.2) { for (let k = 0; k < 4 && v.inv.length; k++) spawnChunk(PIT_X - 0.15 - rand(0.25), -0.35 - k * 0.19, v.inv.pop(), -2.5, 0); sfx('drop', 0, 70); } // over the cut
-    else for (let k = 0, cf = cb + f; k < 2 && v.inv.length >= BPC && cf >= colOf(PIT_X) && cf < COLS; k++) { // ponytail: two balls make a cell whatever their size, so hand-cut balls swell a little here
+    if (f < 0 && xb < PIT_X + 1.2) { for (let k = 0, n = Math.round(4 * SQ); k < n && v.inv.length; k++) spawnChunk(PIT_X - 0.15 - rand(0.25), -0.35 - k * SP, v.inv.pop(), -2.5, 0); sfx('drop', 0, 70); } // over the cut
+    else for (let k = 0, cf = cb + f; k < 2 && v.inv.length >= BPC && cf >= colOf(PIT_X) && cf < COLS; k++) { // ponytail: BPC balls make a cell whatever their size, so hand-cut balls swell a little here
       let r = r0; while (r < ROWS && !solid(cf, r)) r++;
       if (r < 1 || Y0 + (r - 0.5) * CS < yb) break; // no hollow below the blade's edge
-      const g = v.inv.pop().gold + v.inv.pop().gold; deposit(cf, r - 1, g, f);
+      let g = 0; for (let q = 0; q < BPC; q++) g += v.inv.pop().gold; deposit(cf, r - 1, g, f);
     }
   }
   // ripper: hold click to drop the shank behind. Hard ground it passes through is loosened where it lies; ground it cannot break holds the dozer.
@@ -759,7 +761,7 @@ function exitVehicle() {
 function spill(v) {
   const p = v.b.translation(); if (!v.inv.length || p.x < CLAIM_X + 2) return; // on the haul road it is home already, and a pile there would bury the cut
   const c0 = clamp(colOf(p.x), colOf(PIT_X) + 4, COLS - 5), r = Math.max(0, rowOf(p.y) - 6); let g = 0, n = 0;
-  while (v.inv.length) { g += v.inv.pop().gold; if (v.inv.length % 2 === 0) { deposit(c0 + (n++ % 9) - 4, r, g); g = 0; } }
+  while (v.inv.length) { g += v.inv.pop().gold; if (v.inv.length % BPC === 0) { deposit(c0 + (n++ % 9) - 4, r, g); g = 0; } }
   floater(p.x, p.y - 1.5, 'load left behind', '#fff', 13);
 }
 function resetVehicle(v) {
@@ -812,8 +814,8 @@ function tickVehicle(v) {
     } else if (v.tilt > 0.45 && v.inv.length && S.up.sluice && hopN >= HOP_CAP && p.x < PIT_X + 4) {
       tipOnce('hopwait', 'The hopper is full. The bed holds the rest of the load until the plant catches up.'); // and nothing spills back over the haul road
     } else if (v.tilt > 0.45 && v.inv.length && (v.dumpT -= DT) <= 0) {
-      v.dumpT = 0.066; sfx('drop', 0, 70);
-      for (let k = 0, n = Math.floor(v.H * 0.8 / 0.19); k < n && v.inv.length; k++) { const lx = -0.12, ly = -0.12 - k * 0.19; spawnChunk(v.bx + cb * lx - sb * ly, v.by + sb * lx + cb * ly, v.inv.pop(), vel.x - cb * 3.5, vel.y - sb * 3.5); }
+      v.dumpT = Math.max(v.dumpT, -DT) + 0.066 / SQ; sfx('drop', 0, 70);
+      for (let k = 0, n = Math.floor(v.H * 0.8 / SP); k < n && v.inv.length; k++) { const lx = -0.12, ly = -0.12 - k * SP; spawnChunk(v.bx + cb * lx - sb * ly, v.by + sb * lx + cb * ly, v.inv.pop(), vel.x - cb * 3.5, vel.y - sb * 3.5); }
     }
     return;
   }
@@ -881,11 +883,11 @@ function tickVehicle(v) {
     v.dumpT -= DT;
     if (!ham && mouse.l && v.inv.length) {
       v.dumpAnim = Math.min(1, v.dumpAnim + DT * 5);
-      if (v.dumpT <= 0 && v.dumpAnim > 0.6) { for (let k = 0, n = Math.floor(v.br * 1.6 / 0.19); k < n && v.inv.length; k++) spawnChunk(bx + (k - (n - 1) / 2) * 0.19, by + v.br * 0.6, v.inv.pop(), rand(-0.2, 0.2), 3.5); v.dumpT = 0.05; v.lastDump = S.time; sfx('drop', 0, 70); }
+      if (v.dumpT <= 0 && v.dumpAnim > 0.6) { for (let k = 0, n = Math.floor(v.br * 1.6 / SP); k < n && v.inv.length; k++) spawnChunk(bx + (k - (n - 1) / 2) * SP, by + v.br * 0.6, v.inv.pop(), rand(-0.2, 0.2), 3.5); v.dumpT = Math.max(v.dumpT, -DT) + 0.05 / SQ; v.lastDump = S.time; sfx('drop', 0, 70); }
     } else v.dumpAnim = Math.max(0, v.dumpAnim - DT * 4);
     if (!ham && !mouse.l && S.time - v.lastDump > 0.7 && v.inv.length < v.cap) {
       let n = 0; const rr = (v.br + 0.15) * (v.br + 0.15);
-      for (let i = chunks.length - 1; i >= 0 && n < 6 && v.inv.length < v.cap; i--) {
+      for (let i = chunks.length - 1; i >= 0 && n < 6 * GRAIN && v.inv.length < v.cap; i--) {
         const ch = chunks[i]; if (ch.kind > K_ROCK) continue;
         const ex = ch.x - bx, ey = ch.y - by;
         if (ex * ex + ey * ey < rr && ch.x > PIT_X + 0.3) { v.inv.push({ gold: ch.gold, kind: ch.kind, v: ch.v }); killChunk(i); n++; }
@@ -906,7 +908,7 @@ function exArm(v) {
 // ---------- wash plant: hopper -> crusher -> sluice -> tailings
 const SA = { x: 28.9, y: 3.95 }, SB = { x: 15, y: 5.65 };
 const SLEN = Math.hypot(SB.x - SA.x, SB.y - SA.y), SU = { x: (SB.x - SA.x) / SLEN, y: (SB.y - SA.y) / SLEN }, SN = { x: -SU.y, y: SU.x };
-const DRUMS_X = [27.42, 28.38], DRUM_Y = 3.15, DRUM_R = 0.44;
+const DRUMS_X = [27.42, 28.38], DRUM_Y = 3.15, DRUM_R = 0.46; // the nip between the rolls is 4 cm: narrower than the finest piece, so nothing slips through unmetered
 let plantCols = [], plantSegs = [];
 const flakes = [], flow = () => S.up.sluice >= 2 ? 3.4 : 2.2; // water speed down the sluice, m/s
 function seg(x1, y1, x2, y2, th = 0.07) {
@@ -959,7 +961,7 @@ function tickPlant() {
         ch.b.applyImpulse({ x: ix, y: iy }, true);
         if (!ch.done && s > ch.relS) {
           ch.done = true; const got = ch.gold * REC.sluice;
-          S.conc += got; if (got > 0.05 && flakes.length < 160) { const k = Math.ceil(s), n = Math.min(3, 1 + Math.floor(Math.log2(1 + got))); for (let q = 0; q < n; q++) flakes.push({ x: SA.x + SU.x * (k - 0.18 - q * 0.07) + SN.x * 0.06, y: SA.y + SU.y * (k - 0.18 - q * 0.07) + SN.y * 0.06, life: 7 }); }
+          S.conc += got; if (got * GRAIN > 0.05 && flakes.length < 160) { const k = Math.ceil(s), n = Math.min(3, 1 + Math.floor(Math.log2(1 + got * GRAIN))); for (let q = 0; q < n; q++) flakes.push({ x: SA.x + SU.x * (k - 0.18 - q * 0.07) + SN.x * 0.06, y: SA.y + SU.y * (k - 0.18 - q * 0.07) + SN.y * 0.06, life: 7 }); }
           S.tail++; ch.gold = 0; ch.kind = K_TAIL;
         }
       }
@@ -978,8 +980,8 @@ function tickPlant() {
     spawnChunk(27.9 + rand(-0.3, 0.3), 3.74, feed.kind === K_DIRT ? { gold: feed.gold, kind: K_DIRT, v: feed.v } : { gold: feed.gold, kind: K_PEBBLE, v: feed.v, r: FINE_R }, rand(-0.6, 0.1), 1.5).fed = true;
     if (rock) { puff(27.9, 3.2, 4, '#c9c2b6', 2, 0.4); sfx('crunch', 0, 70); shakeFx = 0.12; }
     killChunk(chunks.indexOf(feed));
-    if (rock && !S.up.crush && hopN > 30) tipOnce('hoprock', 'Rock goes through the feed rolls a piece at a time, and everything behind it waits. A <b>Jaw Crusher</b> breaks it small first, and then it washes as fast as dirt.');
-    else if (hopN > 200 && S.up.sluice < 2) tipOnce('hopfull', 'The hopper is backing up: a sluice box only washes so fast. A <b>Wash Plant</b> runs three times the water.');
+    if (rock && !S.up.crush && hopN > 30 * GRAIN) tipOnce('hoprock', 'Rock goes through the feed rolls a piece at a time, and everything behind it waits. A <b>Jaw Crusher</b> breaks it small first, and then it washes as fast as dirt.');
+    else if (hopN > 200 * GRAIN && S.up.sluice < 2) tipOnce('hopfull', 'The hopper is backing up: a sluice box only washes so fast. A <b>Wash Plant</b> runs three times the water.');
   }
   if (S.up.shake && S.conc > 0) {
     const amt = Math.min(S.conc, Math.max(S.conc * 0.9, 6) * DT); S.conc -= amt; S.gold += amt; S.stats.career += amt; shakeAcc += amt;
@@ -1126,7 +1128,7 @@ const bestScore = () => { try { return +localStorage.getItem(BEST_KEY) || 0; } c
 const row = (a, b, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + a + '</td><td>' + b + '</td></tr>';
 function openShop(between) {
   if (!between) { if (S.mode !== 'play') return; S.mode = 'shop'; if (engine) engine.g.gain.value = 0; }
-  let h = '<div class="row"><div><h2>Supply Catalog</h2><p class="sub">' + (between ? 'Winter. ' + (S.deed ? 'No lease to make' : 'Next lease: ' + money(leaseFor(S.season)) + ', due at the end of season ' + S.season) + '.' : 'Delivered to the claim the moment you pay.') + '</p></div><div style="text-align:right"><span class="lbl" style="color:#6b5a3a">Cash</span><div class="big" style="font-size:30px">' + money(S.cash) + '</div></div></div>';
+  let h = '<div class="row shophead"><div><h2>Supply Catalog</h2><p class="sub">' + (between ? 'Winter. ' + (S.deed ? 'No lease to make' : 'Next lease: ' + money(leaseFor(S.season)) + ', due at the end of season ' + S.season) + '.' : 'Delivered to the claim the moment you pay.') + '</p></div><div style="text-align:right"><span class="lbl" style="color:#6b5a3a">Cash</span><div class="big" style="font-size:30px">' + money(S.cash) + '</div></div></div>';
   let sec = '';
   for (const cat of CAT) {
     const lv = S.up[cat.k], cur = cat.tiers[lv], nx = cat.tiers[lv + 1], locked = cat.req && S.up[cat.req] < (cat.reqLv || 1);
@@ -1145,19 +1147,19 @@ function openShop(between) {
   h += '</div><div class="btns"><button class="btn" id="mA">' + (between ? 'Start season ' + S.season : 'Back to work') + '</button></div>';
   showModal(h);
   $('mA').onclick = () => { if (between) startSeason(); else { hideModal(); S.mode = 'play'; } };
+  const again = () => { const y = $('modal').firstChild.scrollTop; S.mode = between ? 'summary' : 'play'; openShop(between); $('modal').firstChild.scrollTop = y; };
   for (const b of $('modal').querySelectorAll('[data-buy]')) b.onclick = () => {
     const k = b.dataset.buy;
     if (k === 'borrow' || k === 'repay' || k === 'repayall') {
       const amt = k === 'borrow' ? Math.min(LOAN_STEP, creditFor(S.season) - S.loan) : -Math.min(k === 'repay' ? LOAN_STEP : S.loan, S.loan, S.cash);
       if (k === 'borrow' ? amt < 1 : amt > -0.005 || (k === 'repayall' && S.cash < S.loan)) return;
-      S.loan += amt; S.cash += amt; if (amt < 0) S.int = Math.max(0, S.int + amt); if (S.loan < 1) { S.cash -= S.loan; S.loan = 0; } sfx('buy'); S.mode = between ? 'summary' : 'play'; openShop(between); return;
+      S.loan += amt; S.cash += amt; if (amt < 0) S.int = Math.max(0, S.int + amt); if (S.loan < 1) { S.cash -= S.loan; S.loan = 0; } sfx('buy'); again(); return;
     }
     if (k === 'retire') { if (b.dataset.sure) showRetire(); else { b.dataset.sure = 1; b.textContent = 'Sure? For good'; } return; }
-    if (k === 'deed') { S.cash -= DEED; S.deed = true; sfx('nugget'); S.mode = between ? 'summary' : 'play'; openShop(between); return; }
+    if (k === 'deed') { S.cash -= DEED; S.deed = true; sfx('nugget'); again(); return; }
     const cat = CAT.find(c => c.k === k), nx = cat.tiers[S.up[k] + 1];
     if (!nx || S.cash < nx.c) return;
-    S.cash -= nx.c; S.up[k]++; sfx('buy'); applyUpgrades();
-    S.mode = between ? 'summary' : 'play'; openShop(between);
+    S.cash -= nx.c; S.up[k]++; sfx('buy'); applyUpgrades(); again();
   };
 }
 function showRetire() {
@@ -1607,7 +1609,7 @@ function render(dt, time) {
     else { const p = PL.b.translation(); fx = p.x + (mouse.sx / W - 0.5) * 3; fy = p.y - 0.8 + (mouse.sy / H - 0.5) * 2; z = 46; }
   }
   const k = 1 - Math.exp(-dt * 5); z *= cam.user * clamp(H / 820, 0.6, 1.6);
-  cam.x = lerp(cam.x, fx, k); cam.y = lerp(cam.y, fy, k); cam.z = lerp(cam.z, z, k);
+  if (!booted || S.mode === 'play') { cam.x = lerp(cam.x, fx, k); cam.y = lerp(cam.y, fy, k); cam.z = lerp(cam.z, z, k); } // behind a menu the view holds still
   const hw = W / 2 / cam.z, hh = H / 2 / cam.z;
   if (hw * 2 < WORLD_W) cam.x = clamp(cam.x, hw, WORLD_W - hw);
   cam.y = Math.min(cam.y, Y0 + ROWS * CS - hh) + (cam.kick || 0); cam.kick = (cam.kick || 0) * 0.7;
@@ -1639,7 +1641,7 @@ function render(dt, time) {
   for (const ch of chunks) {
     if (ch.x < vx0 || ch.x > vx1) continue;
     if (ch.fade) { ctx.globalAlpha = clamp(1 - ch.fade / 2.5, 0, 1); ctx.fillStyle = CH_COL[ch.kind][ch.shade]; circ(ch.x, ch.y, ch.r); ctx.globalAlpha = 1; }
-    else if (ch.gold > 0.3) { ctx.fillStyle = '#ffd23f'; circ(ch.x - 0.012, ch.y - 0.018, 0.022); if (ch.gold > 1.2) circ(ch.x + 0.03, ch.y + 0.025, 0.018); }
+    else if (ch.gold > 0.6 * ch.v) { const q = ch.r / 0.088; ctx.fillStyle = '#ffd23f'; circ(ch.x - 0.012 * q, ch.y - 0.018 * q, 0.022 * q + 0.006); if (ch.gold > 2.4 * ch.v) circ(ch.x + 0.03 * q, ch.y + 0.025 * q, 0.018 * q + 0.004); } // flecks by richness of the ground it came from, not by the size of the piece
   }
   ctx.globalAlpha = 1;
   drawSluiceWater(time);
@@ -1730,7 +1732,7 @@ addEventListener('mousemove', e => { mouse.sx = e.clientX; mouse.sy = e.clientY;
 cv.addEventListener('mousedown', e => { audioInit(); if (e.button === 0) mouse.l = true; if (e.button === 2) mouse.r = true; });
 addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 2) mouse.r = false; });
 addEventListener('contextmenu', e => e.preventDefault());
-addEventListener('wheel', e => { cam.user = clamp(cam.user * (e.deltaY > 0 ? 0.92 : 1.08), 0.5, 1.8); }, { passive: true });
+addEventListener('wheel', e => { if (S.mode === 'play') cam.user = clamp(cam.user * (e.deltaY > 0 ? 0.92 : 1.08), 0.5, 1.8); }, { passive: true });
 
 // ---------- main loop
 function tick() {
@@ -1771,7 +1773,7 @@ function frame(ts) {
 }
 // debug / test handle
 const dbg = { rescued: 0, packed: 0 };
-window.G = { dbg, discPen, estate, loanDue, field, YD, BPC, S, PL, VEHS, chunks, world, spawnChunk, setCell, solid, surfY, digCircle, collapseQ, enterVehicle, exitVehicle, cam, keys, edge, mouse, typ, gold, known, tick, endSeason, openShop, CAT, icon, applyUpgrades, startSeason, boot, save, render, COLS, ROWS, CS, Y0 };
+window.G = { dbg, GRAIN, FEED, discPen, estate, loanDue, field, YD, BPC, S, PL, VEHS, chunks, world, spawnChunk, setCell, solid, surfY, digCircle, collapseQ, enterVehicle, exitVehicle, cam, keys, edge, mouse, typ, gold, known, tick, endSeason, openShop, CAT, icon, applyUpgrades, startSeason, boot, save, render, COLS, ROWS, CS, Y0 };
 // ---------- self-check: open index.html?selftest
 function selfTest() {
   const fails = [], ok = (c, m) => { if (!c) fails.push(m); }, run = n => { for (let i = 0; i < n; i++) tick(); };
@@ -1797,20 +1799,20 @@ function selfTest() {
   for (let i = 0; i < 60; i++) spawnChunk(84 + (i % 12) * 0.4, surfY(86) + (i < 30 ? 2.5 : -3 - (i % 5) * 0.3), { gold: 1, kind: K_DIRT }, 0, i < 30 ? 0 : 40);
   const m0 = sum(); run(90); ok(chunks.every(ch => field(ch.x, ch.y) < ISO + 2.5) && Math.abs(sum() + chunks.reduce((a, ch) => a + ch.gold, 0) + Math.max(0, pend) - m0 - 60) < 0.01, 'no ball may end up inside the ground or vanish');
   run(420); ok(chunks.length === 0, 'loose balls must pack down, left ' + chunks.length);
-  for (const dx of [0, 0.3]) spawnChunk(90 + dx, surfY(90) - 1, { gold: 2.5, kind: K_DIRT }); const s0 = sum(); run(420);
-  ok(chunks.length === 0 && Math.abs(sum() - s0 - 5) < 0.01, 'two resting balls must settle back into the ground with its gold');
+  for (let k = 0; k < BPC; k++) spawnChunk(90 + k * 0.3, surfY(90) - 1, { gold: 5 / BPC, kind: K_DIRT }); const s0 = sum(); run(420);
+  ok(chunks.length === 0 && Math.abs(sum() - s0 - 5) < 0.01, 'a cell of resting balls must settle back into the ground with its gold');
   S.up.sluice = 1; S.up.crush = 1; applyUpgrades();
   for (let i = 0; i < 12; i++) spawnChunk(28 + (i % 4) * 0.5, -1 - (i >> 2) * 0.5, { gold: 10, kind: K_ROCK });
   run(1800);
   ok(Math.abs(S.conc - 12 * 10 * REC.sluice) < 0.5, 'jaw, rolls and sluice must recover the sluice rate from rock, got ' + S.conc.toFixed(1));
   ok(chunks.length === 0 && S.tail === 12, 'tailings must wash away, left ' + chunks.length);
-  // the plant's pace is the feed rolls: 80 balls of dirt at 5 a second cannot be through in 8 seconds, and none may be left after 40; raw rock is slower still
+  // the plant's pace is the feed rolls: 10 yards of dirt at 5/8 of a yard a second cannot be through in 8 seconds, and none may be left after 40; raw rock is slower still
   S.up.crush = 0; applyUpgrades(); S.conc = 0; S.tail = 0;
-  for (let i = 0; i < 80; i++) spawnChunk(26.5 + (i % 8) * 0.3, -3 + (i >> 3) * 0.3, { gold: 1, kind: K_DIRT });
+  { const per = Math.round(8 * SQ); for (let i = 0; i < 10 * YD; i++) spawnChunk(26.5 + (i % per) * 0.3 / SQ, -3 + Math.floor(i / per) * 0.3 / SQ, { gold: 1, kind: K_DIRT }); }
   run(480); const t8 = S.tail; run(1920);
-  ok(t8 > 15 && t8 <= FEED[1] * 8 && S.tail === 80 && chunks.length === 0, 'sluice box must wash at the pace of its rolls and never jam: ' + t8 + ' in 8 s, ' + S.tail + ' in 40 s, left ' + chunks.length);
-  S.tail = 0; for (let i = 0; i < 20; i++) spawnChunk(27 + (i % 5) * 0.3, -1 + (i / 5 | 0) * 0.3, { gold: 1, kind: K_ROCK });
-  run(480); ok(S.tail > 4 && S.tail <= ROCK_FEED * 8, 'raw rock must crawl through the rolls, washed ' + S.tail + ' in 8 s'); run(900); ok(chunks.length === 0, 'rock must clear the rolls, left ' + chunks.length);
+  ok(t8 > 15 * GRAIN && t8 <= FEED[1] * 8 && S.tail === 10 * YD && chunks.length === 0, 'sluice box must wash at the pace of its rolls and never jam: ' + t8 + ' in 8 s, ' + S.tail + ' in 40 s, left ' + chunks.length);
+  S.tail = 0; { const per = Math.round(5 * SQ); for (let i = 0; i < 20 * GRAIN; i++) spawnChunk(27 + (i % per) * 0.3 / SQ, -1 + Math.floor(i / per) * 0.3 / SQ, { gold: 1, kind: K_ROCK }); }
+  run(480); ok(S.tail > 4 * GRAIN && S.tail <= ROCK_FEED * 8, 'raw rock must crawl through the rolls, washed ' + S.tail + ' in 8 s'); run(900); ok(chunks.length === 0, 'rock must clear the rolls, left ' + chunks.length);
   { const r0 = surfY(60) + 3, pin = discPen(60, r0, 0.5), pout = discPen(60, surfY(60) - 2, 0.5); ok(pin > 0 && pout === 0 && discPen(60.02, r0, 0.5) !== pin, 'bucket depth in the ground must be zero in the air and change smoothly underground'); }
   S.cash = 1000; S.loan = 400; S.deed = true; S.up.sluice = 2; S.up.crush = 1; ok(Math.abs(estate() - (1000 - 400 + DEED + gearValue())) < 1e-6 && gearValue() >= (500 + 3200 + 1500) / 2, 'estate must be cash, deed and gear at half price, less the bank'); S.deed = false; S.cash = 0; S.loan = 0;
   S.gold = 1000; S.conc = 0; S.tail = 0; S.t = 0; S.loan = 1000; S.intN = 0; run(1);
