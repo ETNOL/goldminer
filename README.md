@@ -1,35 +1,103 @@
-A 2D mining game themed on mining for gold. The game's challenge should be this, a tract of land has been leased to you to mine. Your goal is to produce enough gold at the end of the season to cover the lease and produce enough profit to upgrade equipment for a more profitable season the following year. A list of example equipment is listed in README.md. The player should control the equipment and produce gold through excavating it, starting as small as a shovel and expanding to as large as industrial heavy machinery like dump trucks, excavators, and back hoes, etc. They must move the unprocessed earth to the crusher, which should feed a sluice box and yield gold flakes at the end. Season play time will need tuning, but I'm guessing a season might be between 5 to 15 minutes of game time. The mechanics should start small with shovels and panning and allow the player to level up the heavy equipment with their profits. The game should have a mechanic in it that allows the player to search the land for rich deposits of gold to find where their efforts would have greatest yields. The player should control the machinery similar to 2D platform controls. The land being excavated should have physics, using the latest 2D physics engines, to give the player a fun challenge of moving the material around and create interesting effects of the material moving through the excavation process, moving down the hopper of a crusher, tumbling down a sluice box with water running in it, etc. 
-### Prospector
-- Discovery
-- Produces land (# of ft) with a yield ($ / ft)
-Required to start excavation
+# Paystreak
 
-### Excavator
-- Excavation
-- Produces large ore 
-Requires material source
+Paystreak is a 2D side-view gold mining game that runs in a browser. You lease a tract of placer ground for one season at a time. You find the gold, dig the ground, haul it to the wash plant and sell the gold at freeze-up. The sale must cover the lease. What is left buys better equipment for next year.
 
-### Crusher
-- Crushing
-- Produces small ore 
-Requires raw ore
+The ground is physical. Dug earth breaks into loose pieces that pile up, slump and pour, from the shovel to the hopper to the sluice.
 
-### Sluice Box
-- Produces fine ore 
-- Negatively produces tailings
-- Requires processable material
+## How to run it
 
-### Pan
-- Panning/Shaking step
-Generates a small # of specks, flakes, and nuggets
-Requires small material
+Open `index.html` in a browser. The game has no build step and needs no server.
 
+The game saves in the browser at the start of every season. There is one save. A new claim replaces it.
 
-##
-# Categories
-Discovery - Finds higher yielding sources
-Excavating - Produces ore
-Crushing - Produces processable material
-Sluicing - Produces small material & tailings
-Panning / Shaking - Seperates smaller material
-Smelting - Produces higher selling bars
+## A season
+
+A season is six and a half minutes of play, shown as 120 days from break-up to freeze-up. You repeat this loop as many times as the clock allows:
+
+1. Prospect. Sample the ground to learn where the gold lies and how deep.
+2. Dig. Break the ground out with a shovel, a pick, an excavator or a dozer.
+3. Haul. Carry the dirt to the cut by hand or by truck, or push it there with a dozer.
+4. Wash. Pan the dirt by hand, or dump it into the hopper and let the sluice catch the gold.
+5. Clean up. Turn the concentrate into clean gold before freeze-up, and keep the tailings from burying the sluice.
+
+At freeze-up the game sells your gold, then pays the bank and the lease. If your cash is below zero after that, the run is over. You spend the winter in the supply catalog. The next season starts on the same ground, with every hole still where you dug it.
+
+## The goal
+
+The goal is to retire.
+
+- The lease starts at $300 and rises 30% each season.
+- The bank lends from the first day: up to $5,000 in season 1, and $2,000 more each season after. It adds 3% interest every 30 days.
+- The deed costs $30,000 and ends the lease for good. The bank must be paid off first.
+- You can retire in any winter when your outfit is worth $75,000 or more. Every dollar past $75,000 is your score.
+
+The worth of the outfit is your cash, plus the deed at full price, plus equipment and tracts at half price, less your debt. Equipment is not money thrown away, but it must earn back the other half.
+
+## The ground
+
+Each new claim has a random seed. The seed fixes the ground, the gold, the kind of claim and the gold price of every season.
+
+The gold lies in compact lenses with barren ground between them. A player who digs blind wastes the season. The richest gold lies deepest, on bedrock, under hardpan that a shovel cannot break.
+
+There are three kinds of claim: bench ground, deep channel and pocket ground. Each puts its gold in a different place.
+
+The claim has three tracts. You start on the Discovery Tract, 32 m of easy ground. You lease the two outer tracts later, and each needs a different machine:
+
+- Frozen Bench has wide, rich gravel under a blanket of frozen muck. A dozer and ripper strip it.
+- Reef Ground has ribs of gold-bearing quartz that stand on end. A rock breaker shatters them.
+
+## Equipment
+
+You start with a shovel, two buckets, a pan and no cash. The supply catalog sells the rest, one tier at a time.
+
+| Job | You start with | The catalog adds |
+|---|---|---|
+| Prospecting | Test Pan | Metal Detector, Core Drill, Seismic Survey |
+| Digging | Shovel | Pick & Spade, three sizes of excavator, bigger buckets, more breakout force, a rock breaker |
+| Hauling | Buckets, 2 yards | Wheelbarrow (4 yards), Dump Truck (30 yards), Rock Truck (70 yards) |
+| Dozing | Nothing | Three sizes of dozer, two rippers |
+| Washing | Gold Pan | Sluice Box, Wash Plant, Jaw Crusher, Shaker Table |
+
+A pan recovers 45% of the gold. A sluice recovers 85%.
+
+The other upgrades add reach, capacity, force, pace or knowledge. Each one earns only if you put it to work.
+
+The sluice drops washed gravel under its tail. If the heap buries the tail, the plant slows to a trickle. Drive a dozer down the ramp into the cut and push the heap into the creek.
+
+## Controls
+
+The game uses the keyboard and the mouse. The arrow keys work in place of W, A, S and D.
+
+| Input | On foot | In a machine |
+|---|---|---|
+| A / D | Walk | Drive |
+| W / Space | Jump. Hold W into a steep bank to climb it. | W tips the truck bed |
+| S | Take the ladder down at the edge of the cut | |
+| Mouse | Aim | Excavator: the bucket follows it. Dozer: the blade follows its height. |
+| Left mouse | Dig | Excavator: dump, or hammer with the breaker. Dozer: drop the ripper. Truck: tip the bed. |
+| Right mouse | Pour out what you carry | |
+| F | Scoop up loose dirt | |
+| Q | Prospect the ground under you | Excavator: swap the bucket and the rock breaker |
+| E | Pan at the tub. Get into a machine. | Get out |
+| R | | Recover the machine to the road |
+| H | With empty hands: hop between the cut and the diggings | |
+| B | Supply catalog | Supply catalog |
+| Esc | Help, and the button that ends the season early | Same |
+| Mouse wheel | Zoom | Zoom |
+
+The first season teaches the loop one step at a time on the coach line at the bottom of the screen.
+
+## Files
+
+| Path | What it holds |
+|---|---|
+| `index.html` | The page and its styles |
+| `game.js` | The whole game |
+| `vendor/rapier.js` | The Rapier 2D physics engine. Its licence, Apache 2.0, is in `vendor/RAPIER-LICENSE`. |
+| `spec/` | The design of the game in plain language. Start at `spec/README.md`. |
+
+## Self-check
+
+Open `index.html?selftest`. The game runs its checks and puts the result in the page title and the console: `SELFTEST PASS`, or `SELFTEST FAIL` with the reasons.
+
+To change how fine the loose dirt is, add `?grain=` and a number from 1 to 4 to the address. A higher number gives smaller pieces. The default is 2.
