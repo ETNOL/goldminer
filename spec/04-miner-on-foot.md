@@ -10,7 +10,8 @@ The player is a miner who walks, climbs, digs, carries and pans. Everything in t
 - **Jump.** A short grace period after leaving a ledge still allows a jump.
 - **Steps** up to about half a metre are walked over without jumping.
 - **Scramble.** Pushing into a sheer bank while holding up climbs it. This does not work on the timbered face of the cut.
-- **Ladder.** The face of the cut has a ladder. Walking off the edge or pressing up at its foot takes hold of it. Up and down climb, jump hops off.
+- **Ladder.** The face of the cut has a ladder down to the plant floor and the wash tub. Pressing down at the edge of the cut, or up at its foot, takes hold of it. Up and down climb, jump hops off.
+- **Ramp.** Walking on past the edge of the cut takes the ramp down to the tailings yard, and it is the way back up. Holding down drops the miner through it.
 - **Buried.** If spoil packs down around the miner, the miner climbs out of it.
 - The miner wades through loose dirt and stands on solid ground.
 
@@ -25,7 +26,7 @@ The player is a miner who walks, climbs, digs, carries and pans. Everything in t
 - Aim with the mouse and hold the left button. The miner swings about three and a half times a second and reaches about two metres.
 - Each swing removes a small bite of ground at the aim point and puts it in the buckets.
 - Hand tools cut finer than machines: less ground goes with each swing, for the same amount of dirt in the buckets.
-- **Shovel:** digs topsoil, gravel and loose fill.
+- **Shovel:** digs topsoil, gravel, loose fill and tailings.
 - **Pick & Spade:** a bigger bite, and breaks hardpan and rubble.
 - Ground too hard for the tool rings and sparks, and a one-time hint names the tool that will break it.
 - **Full buckets dig nothing.** The load must be carried off or poured out.
@@ -50,7 +51,7 @@ Panning is the first way to get gold, and the last step of clean-up until a shak
 - **A pan recovers 45% of the gold** in the dirt. Rock pans at half of that.
 - One pan in twenty is a lucky one: three times the gold and a little more.
 - Finds pop up as they come: "speck", a dollar figure, or "NUGGET" for a big one.
-- Panned dirt counts as tailings and is charged the reclamation fee.
+- A pan leaves no tailings to deal with: its waste washes out of the tub.
 - With a sluice built, panning dirt applies only to dirt that has fallen under the sluice. The pan's main job becomes **cleaning up concentrate**: with no dirt to pan, each pan turns a quarter of the waiting concentrate (at least $3 worth) into clean gold.
 
 ## Getting into machines

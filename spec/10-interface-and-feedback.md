@@ -8,6 +8,7 @@ Keyboard and mouse. Arrow keys work in place of W, A, S, D.
 |---|---|---|
 | A / D | Walk | Drive |
 | W / Space | Jump. Hold W into a sheer bank to scramble up. W and S climb the ladder. | W tips the truck bed |
+| S | At the edge of the cut: take the ladder down. On the ramp: drop through it. | |
 | Mouse | Aim | Excavator: the bucket follows it. Dozer: the blade faces it and follows its height. |
 | Left mouse | Dig | Excavator: hold to dump, or to hammer with the breaker. Dozer: hold to drop the ripper. Truck: tip the bed. |
 | Right mouse | Pour out what is carried | |
@@ -24,7 +25,7 @@ Keyboard and mouse. Arrow keys work in place of W, A, S, D.
 
 - **Season panel (top left):** season number, day of 120, a bar of the season gone, and the countdown to freeze-up. The countdown turns red in the last minute.
 - **Gold panel (top centre):** the season's gold price, ounces in the poke and their dollar value, and a bar of progress toward what is owed at freeze-up (the lease plus the bank's payment). The bar turns green and reads "covered" once the gold in hand pays it. With the deed and no debt it reads "Deed held — no lease". The value of waiting concentrate is shown once there is a sluice.
-- **Cash panel (top right):** cash, yards of tailings and the fee they will cost, and reminders of the catalog and help keys.
+- **Cash panel (top right):** cash, how full the tailings yard is under the sluice tail ("BURIED · plant choked" in red once the heap is over it), and reminders of the catalog and help keys.
 - **Rig panel (bottom left):** the tool or machine in use, and its load in yards against its capacity (buckets, bucket, blade or bed). The metal detector's meter appears here once owned.
 - **Coach line (bottom centre):** one line of advice that changes with the situation.
 - **Toasts (top centre):** short messages that fade.
@@ -34,8 +35,8 @@ Keyboard and mouse. Arrow keys work in place of W, A, S, D.
 The game teaches in place, without a separate tutorial.
 
 - **The first season** walks the player through the loop one step at a time on the coach line: walk onto the claim and sample; dig where there is colour; carry full buckets to the cut and pour them over the edge; climb down and pan. It also mentions the bank.
-- **After that** the coach line gives the controls for whatever the player is doing, and speaks up when buckets or bucket are full, when there is something to pan, and when concentrate is piling up before freeze-up.
-- **One-time hints** appear the first time something happens: getting into each kind of machine, hitting ground too hard for the tool, an overmatched bucket, a blade that skates, a full blade, a ripper that cannot get under rock, swapping to the breaker, a hopper backing up, rock holding up the rolls, a truck holding its load.
+- **After that** the coach line gives the controls for whatever the player is doing, and speaks up when buckets or bucket are full, when there is something to pan, when concentrate is piling up before freeze-up, and, ahead of everything else, when tailings have buried the sluice tail.
+- **One-time hints** appear the first time something happens: getting into each kind of machine, hitting ground too hard for the tool, an overmatched bucket, a blade that skates, a full blade, a ripper that cannot get under rock, swapping to the breaker, a hopper backing up, rock holding up the rolls, a truck holding its load, tailings heaping up, the first drive into the tailings yard.
 - **Standing messages:** the season's opening line (claim kind, gold price, lease, debt), each bank interest date, trying to dig unleased ground, and the one-minute warning.
 
 ## Feedback in the world

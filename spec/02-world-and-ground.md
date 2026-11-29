@@ -6,9 +6,11 @@ The world is a single side-on strip 140 m wide. Left to right:
 
 | Stretch | What is there |
 |---|---|
-| 0 to 6 m | **The creek.** Anything loose that reaches the water is carried away and lost. |
-| 6 to 30 m | **The cut.** A pit 6 m below the road. The wash tub, the hopper, the sluice and the tailings end are all here. |
+| 0 to 6 m | **The creek.** Anything loose that reaches the water is carried away and lost, loose pieces and loose ground alike. |
+| 6 to 24 m | **The tailings yard.** The lower floor of the cut, 8 m below the road. The sluice runs out over it and drops its tailings in the middle. A rail at the creek bank keeps machines out of the water. |
+| 24 to 30 m | **The plant floor.** 6 m below the road. The wash tub, the hopper and the feed rolls are here. |
 | 30 m | **The face of the cut.** A timbered wall with a ladder, and a stop-block at the top that trucks park against. |
+| 30 m down to 17.5 m | **The ramp.** A graded road down the far wall of the cut, from the edge of the haul road to the floor of the tailings yard. Dozers, excavators and the miner take it. It lands behind the tailings heap, so a machine arrives facing the heap with the creek beyond it. Loose dirt does not land on it: the ramp is behind the plant. |
 | 30 to 40 m | **The haul road.** Hard-packed, cannot be dug. Machines are delivered and parked here. The miner starts each season here. |
 | 40 to 72 m | **Discovery Tract.** 32 m of easy ground. The claim stakes stand at 40 m. |
 | 72 to 106 m | **Second tract.** 34 m, leased later. |
@@ -53,6 +55,7 @@ From the surface down, every column of the claim is:
 - "Bucket work" is measured in topsoil cells: hardpan takes seven times the effort of topsoil. Nothing but bedrock and the road is off limits to a bucket, only slow.
 - **Loose fill** is ground that has been moved: slumped banks, spread dozer loads, packed-down spoil, loosened hardpan or frost. It keeps the gold of what it was made from.
 - **Rubble** is shattered fractured bedrock or reef. It also keeps its gold.
+- **Tailings** are loose fill lying in the cut. They are drawn as grey washed gravel, dig like any loose fill, and are barren unless unwashed pay was spilled there.
 - Loosening hardpan or frozen muck in place turns it to fill, which then digs and washes as dirt. This is why a ripper or breaker pays twice: easier digging and faster washing.
 
 ## Where the gold is
@@ -109,12 +112,13 @@ Dug ground breaks into small loose pieces that move under physics.
 | Dirt | Topsoil, gravel, fill | Washes fast |
 | Rock | Hardpan, frost, fractured bedrock, rubble, reef | Heavier. Slow through the feed rolls. Pans at half value. |
 | Crushed rock | Rock that has been through the jaw crusher or the rolls | Washes as fast as dirt |
-| Tailings | Anything that has given up its gold in the sluice | Washes out and fades away |
+| Tailings | Anything that has given up its gold in the sluice | The silt washes away. The gravel lands in the tailings yard as ground. See 06-wash-plant.md. |
 
 - Each piece carries its share of the gold from the cell it came from.
 - **Grain.** A cell of ground breaks into four pieces under a machine and eight under a hand tool. How fine the dirt is can be changed with one setting (grain 1 to 4, default 2; opening the game with ?grain=3 tries another). Piece counts, piece sizes and every rate counted in pieces scale with it, so yards, seconds and dollars stay the same.
 - **On the claim and the road, resting dirt packs back into ground.** A piece that lies still for a second and a half becomes loose fill, gold included. The claim stays tidy and nothing is lost.
-- **In the cut, dirt stays loose** so it can roll, pour and be washed. Dirt on the lip of the cut is nudged over the edge.
-- **Nothing falls through the world.** A piece squeezed into the ground becomes ground on the claim, or is lifted back to the surface in the cut.
+- **On the plant floor, dirt stays loose** so it can roll, pour and be washed. Dirt on the lip of the cut is nudged over the edge.
+- **In the tailings yard, resting dirt packs down** the same way as on the claim, and becomes tailings.
+- **Nothing falls through the world.** A piece squeezed into the ground becomes ground on the claim and in the yard, or is lifted back to the surface on the plant floor.
 - The miner wades through loose dirt and stands only on real ground.
 - At the end of a season every loose piece and every load still aboard a machine or in the buckets is cleared. Unwashed dirt does not carry over.

@@ -14,8 +14,8 @@ This file describes the arc a run is built to follow. Nothing forces the order. 
 
 - **Has:** Mini Excavator, Dump Truck, Sluice Box.
 - **Does:** loads the truck with the bucket, drives it to the cut, tips it into the hopper.
-- **New limits:** the excavator is slow in hardpan; the Sluice Box takes most of a minute per truck load; concentrate must still be panned by hand; the loan wants its interest.
-- **Steps up:** Tiger Teeth and a General Bucket, a Core Drill to find the deep pay, a Shaker Table to stop the trips to the tub.
+- **New limits:** the excavator is slow in hardpan; the Sluice Box takes most of a minute per truck load; concentrate must still be panned by hand; tailings heap up under the sluice tail and bury it after about five truck loads; the loan wants its interest.
+- **Steps up:** Tiger Teeth and a General Bucket, a Core Drill to find the deep pay, a Shaker Table to stop the trips to the tub, a Dozer to clear the tailings in half a minute.
 
 ## Stage 3: a working outfit
 
@@ -54,6 +54,7 @@ This file describes the arc a run is built to follow. Nothing forces the order. 
 | Find deep pay | Core Drill or Seismic Survey |
 | Recover more than 45% | Sluice Box |
 | Wash a truck's worth without waiting | Wash Plant |
+| Keep washing past about 150 yards | Clear the tailings: a Dozer is the tool, a bucket or a shovel will do |
 | Wash rock without holding up the line | Jaw Crusher |
 | Stop walking to the tub | Shaker Table |
 | Dig past the first stakes | Lease the tract |
@@ -65,7 +66,7 @@ This file describes the arc a run is built to follow. Nothing forces the order. 
 - The lease grows 30% a season: $300 in season 1, about $3,200 by season 10.
 - The bank's interest compounds four times a season on anything borrowed.
 - The first tract is finite. Easy pay runs out and what is left is deeper and harder.
-- The plant's pace caps what a six-minute season can wash.
+- The plant's pace caps what a season of six and a half minutes can wash, and the faster the plant runs the sooner its tailings need clearing.
 
 ## Pressure that eases
 

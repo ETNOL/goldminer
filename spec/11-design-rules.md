@@ -41,6 +41,8 @@ Fast travel is kept because walking back empty is dull, and limited to empty han
 
 A mechanic that can back up, like the hopper, must always clear by itself given time. Unjamming must never be a chore or feel like a bug.
 
+Tailings are held to this rule. A buried sluice tail chokes the plant to a trickle; it never stops it dead, and the wash water alone clears it in the end. Clearing it properly is a job for a machine the player already drives, announced well before it bites, and done in about half a minute.
+
 ## 8. Traversal is a light challenge
 
 Moving quickly depends on keeping reasonably even slopes through the diggings. That is the intended level: something to manage, not something to fight.

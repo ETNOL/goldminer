@@ -2,7 +2,7 @@
 
 ## The season clock
 
-- A season is **six minutes** of play, shown as **120 days** from break-up to freeze-up.
+- A season is **six and a half minutes** of play, shown as **120 days** from break-up to freeze-up. It was six until tailings had to be cleared; the half minute is about one trip down the ramp with a dozer.
 - The clock runs only during play. The catalog and the help page pause it.
 - The backdrop turns with the calendar: break-up, high summer, fall colours, freeze-up. Snow begins to fall in the last 75 seconds.
 - **One minute to go:** a horn sounds, the countdown turns red, and a message tells the player to wash and pan what they have.
@@ -61,7 +61,6 @@ At the end of every season a ledger is shown:
 | Sale | Ounces times the season's price |
 | The bank | Interest plus a tenth of the balance |
 | Lease on the claim | Or "none: deed held" |
-| Tailings reclamation | 50 cents a yard washed |
 | **Season profit** | Sale less everything above |
 | Cash in the bank | Carried forward |
 

@@ -80,7 +80,7 @@ The catalog is the shop. It opens with **B** during play (the clock pauses, and 
 | Tier | Name | Price | What it does |
 |---|---|---|---|
 | 0 | None | | No blade on the claim. |
-| 1 | Dozer | $3,400 | Cuts a layer, carries 10 yards, fills hollows, shoves pay over the cut. |
+| 1 | Dozer | $3,400 | Cuts a layer, carries 10 yards, fills hollows, shoves pay over the cut. Takes the ramp into the cut to push tailings into the creek. |
 | 2 | Big Dozer | $8,000 | 18-yard blade and nearly twice the push. |
 | 3 | Mine Dozer | $16,000 | 30-yard blade. |
 
@@ -99,8 +99,8 @@ The catalog is the shop. It opens with **B** during play (the clock pauses, and 
 | Tier | Name | Price | What it does |
 |---|---|---|---|
 | 0 | None | | Every yard is panned by hand, and a pan loses half the gold. |
-| 1 | Sluice Box | $500 | Hopper, feed rolls and sluice. About 35 yards a minute. Catches most of the gold. |
-| 2 | Wash Plant | $3,200 | Three times the water. About 100 yards a minute. |
+| 1 | Sluice Box | $500 | Hopper, feed rolls and sluice. About 35 yards a minute. Catches most of the gold. Its tailings heap under the sluice tail and have to be pushed clear now and then. |
+| 2 | Wash Plant | $3,200 | Three times the water. About 100 yards a minute. A stacker belt throws the tailings out over the yard, so it takes more than twice the washing before it needs clearing. |
 
 ### Crushing (needs a sluice)
 

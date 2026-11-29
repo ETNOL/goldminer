@@ -10,6 +10,7 @@ Machines are bought in the supply catalog and delivered to the haul road the mom
 - **A machine never stays on its roof.** Past a steep tilt it rights itself.
 - **Machine weight irons soft ground.** See 02-world-and-ground.md.
 - **R recovers** the machine to its parking spot on the road. Out on the claim, the load is left behind where the machine stood, as loose ground with its gold. Recovery is never a way to haul.
+- **The ramp into the cut.** Dozers and excavators drive on past the edge of the cut and down the ramp to the tailings yard. Trucks do not: the stop-block holds them at the edge. A machine in the cut does not touch the loose dirt in the hopper or on the sluice, because the ramp runs behind them. A rail at the creek bank stops machines short of the water.
 - A machine that leaves the map is put back on the road.
 - At the start of each season every machine is back on the road, empty.
 - The engine note rises with speed and lugs down under strain.
@@ -62,6 +63,7 @@ Bucket loads by frame and bucket, in yards:
 - **Solid bedrock** stops any bucket.
 - **Hold click to dump.** The load pours from the bucket where it hangs: into a truck bed, the hopper, or a pile.
 - **It scoops loose dirt.** A bucket resting in a loose pile out on the claim gathers it, when it is not dumping.
+- **It can shift tailings**, by digging the heap and dumping it nearer the creek or over the bank. It is slower at this than a dozer.
 - The view pulls back with the size of the frame and leans toward the bucket.
 
 ## Rock breaker
@@ -106,8 +108,10 @@ The dozer moves ground without lifting it: it cuts, carries, spreads, and pushes
 - **Raise the blade** and the load spreads out as it goes.
 - **A full blade cuts no more.** It rides over the ground carrying what it has, and the dozer slows by up to 30%.
 - **Loose dirt ahead of the blade** joins the load.
-- **Hard ground takes push.** Each cell needs the same work as for a bucket. On ground too tough for a full cut the blade skates and holds the dozer; a thinner cut or a ripper is the answer. Solid rock stops the blade until it is raised.
+- **Hard ground takes push.** Each cell needs the same work as for a bucket. On ground too tough for a full cut the blade skates and holds the dozer; a thinner cut or a ripper is the answer.
+- **The blade rides on ground it cannot cut.** Lowered onto the haul road, the yard floor or solid bedrock it scrapes along the top. Only a wall of it taller than the blade can be raised stops the dozer.
 - **Pushing a load back over the edge of the cut** drops it into the plant. On ground near the cut the dozer needs no truck at all.
+- **Pushing a load off the bank of the tailings yard** drops it into the creek. This is how tailings are cleared: down the ramp, blade to the floor, and push the heap left. A full yard under a Sluice Box is three passes of the smallest blade and about half a minute, there and back.
 - It is best on short pushes and for stripping barren cover off wide pay.
 
 ## Ripper
@@ -134,3 +138,4 @@ Rip a pass, turn round, and the blade or the bucket takes the loosened ground as
 | Fractured bedrock | Heavy Rams, or a ripper, or a breaker |
 | Frozen Bench | Dozer and ripper: flat hard cover over wide pay |
 | Reef Ground | Rock breaker: hard ribs standing on end |
+| Tailings in the yard | Dozer: a short push off the bank into the creek |

@@ -14,7 +14,7 @@ One season is one pass through this loop, repeated as many times as the clock al
 2. **Dig.** Break the ground out with a shovel, a pick, an excavator or a dozer.
 3. **Haul.** Carry the dirt to the cut by hand, by truck, or by pushing it there with a dozer.
 4. **Wash.** Pan it by hand, or dump it into the hopper and let the sluice catch the gold.
-5. **Clean up.** Turn concentrate into clean gold before the season ends.
+5. **Clean up.** Turn concentrate into clean gold before the season ends, and keep the tailings from burying the sluice.
 
 At freeze-up the gold is sold and the bills are paid. Winter is spent in the supply catalog. Then the next season starts on the same ground, with every hole still where it was dug.
 
