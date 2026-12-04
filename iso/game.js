@@ -1401,12 +1401,24 @@ function drawPlant() {
   flat([rx, PLANT_Y + 0.22, zc], 0.55, 0.22, 0.8, STEEL);
   if (S.up.crush) { flat([HOP_X0 + 0.5, PLANT_Y + 1.85, zc], 0.5, 0.3, 0.9, YEL); flat([HOP_X0 + 0.5 + (washing ? Math.sin(S.time * 14) * 0.06 : 0), PLANT_Y + 1.45, zc], 0.3, 0.14, 0.7, DARK); }
   // the sluice runs out over the yard on trestles; a wash plant ends in a stacker belt
-  const A = [rx - 0.5, PLANT_Y + 0.4, zc], B = big ? [15.5, YARD_Y + 1.2, zc] : [T.x + 0.2, T.y + 0.12, zc], X = norm(add(B, A, -1)), Y = cross(ZV, X), L = Math.hypot(B[0] - A[0], B[1] - A[1]) / 2, mid = scale(add(A, B), 0.5);
+  const A = [rx - 0.5, PLANT_Y + 0.4, zc], B = big ? [15.5, YARD_Y + 1.2, zc] : [T.x + 0.2, T.y + 0.12, zc], X = norm(add(B, A, -1)), Y = cross(X, ZV), L = Math.hypot(B[0] - A[0], B[1] - A[1]) / 2, mid = scale(add(A, B), 0.5);
   boxAt(mid, X, Y, ZV, L, 0.05, 0.6, plank); for (const sg of [-1, 1]) boxAt(add(add(mid, ZV, sg * 0.6), Y, 0.12), X, Y, ZV, L, 0.14, 0.04, plank);
-  boxAt(add(mid, Y, 0.07), X, Y, ZV, L, 0.02, 0.56, washing ? [0.45, 0.68, 0.82] : [0.33, 0.5, 0.62]);
+  // (s, h, z): a point s along the sluice from its head, h above its floor, z off its middle line
+  const on = (s, h, z = 0) => [A[0] + X[0] * s + Y[0] * h, A[1] + X[1] * s + Y[1] * h, zc + z], rnd = n => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
+  // the water: muddy at the head where the dirt comes in, clear by the tail
+  if (washing) for (let k = 0; k < 8; k++) { const q = Math.sqrt(k / 7); boxAt(on((k + 0.5) * L / 4, 0.07), X, Y, ZV, L / 8, 0.02, 0.56, [lerp(0.50, 0.45, q), lerp(0.40, 0.68, q), lerp(0.27, 0.82, q)]); }
+  else boxAt(add(mid, Y, 0.07), X, Y, ZV, L, 0.02, 0.56, [0.33, 0.5, 0.62]);
+  const RIF = 0.4, nR = Math.floor((2 * L - 0.6) / RIF); for (let r = 0; r < nR; r++) boxAt(on(0.5 + r * RIF, 0.09), X, Y, ZV, 0.025, 0.045, 0.56, [0.27, 0.2, 0.13]); // riffles
+  // Gold lies behind the riffles all season, most of it near the head: one flake for the square root of every dollar in the poke. It is in the poke already; this is its picture.
+  for (let n = 0, N = Math.min(160, Math.sqrt(S.gold) | 0); n < N; n++) { const u = rnd(n + 0.3), r = (nR * u * u) | 0; boxAt(on(0.56 + r * RIF + 0.14 * rnd(n + 0.6), 0.1 + 0.015 * rnd(n + 0.9), (rnd(n + 0.1) - 0.5) * 1.04), X, Y, ZV, 0.035, 0.012, 0.03, (n * 7 + ((S.time * 4) | 0)) % 29 ? GOLDC : SPARK); }
   for (let t = 0.08; t < 1; t += 0.16) { const p = add(A, add(B, A, -1), t), g = groundAt(p[0], zc); flat([p[0], (p[1] + g) / 2 - 0.05, zc], 0.07, (p[1] - g) / 2, 0.5, plank); }
-  if (washing) for (let n = 0; n < 9; n++) { const t = (S.time * (big ? 0.5 : 0.3) + n / 9) % 1, p = add(add(A, add(B, A, -1), t), Y, 0.13); boxAt([p[0], p[1], zc + Math.sin(n * 7.3) * 0.4], X, Y, ZV, 0.06, 0.05, 0.06, n % 3 ? DIRTS[n % 3] : ROCKS[1]); }
-  if (S.time - washAt < 3) for (let n = 0; n < 8; n++) { const p = add(add(A, add(B, A, -1), 0.1 + n * 0.11), Y, 0.1); boxAt([p[0], p[1], zc + Math.sin(n * 5.1) * 0.35], X, Y, ZV, 0.03, 0.02, 0.05, GOLDC); } // colour in the riffles
+  if (washing) {
+    const sp = big ? 0.5 : 0.3, g = groundAt(T.x, zc), gb = groundAt(B[0] - 0.15, zc);
+    for (let n = 0; n < 14; n++) { const s = (S.time * sp + n / 14) % 1 * 2 * L; boxAt(on(s, 0.14 + 0.03 * Math.abs(Math.cos((s - 0.5) / RIF * Math.PI)), Math.sin(n * 7.3) * 0.45), X, Y, ZV, 0.04 + 0.03 * rnd(n), 0.04, 0.05, n % 3 ? DIRTS[n % 3] : ROCKS[1]); } // gravel tumbles over the riffles
+    for (let n = 0; n < 8; n++) boxAt(on((S.time * sp * 1.6 + n / 8) % 1 * 2 * L, 0.095, Math.sin(n * 4.1) * 0.4), X, Y, ZV, 0.14, 0.004, 0.025, WATERC); // white water
+    for (const z of [-0.3, 0.05, 0.36]) flat([B[0] - 0.1, (B[1] + gb) / 2, zc + z + Math.sin(S.time * 9 + z * 20) * 0.03], 0.02, Math.max(0.02, (B[1] - gb) / 2), 0.07, WATERC); // the water runs off the end
+    for (let n = 0; n < 5; n++) { const t = (S.time * 1.3 + n / 5) % 1; flat([T.x - 0.25 * t, lerp(T.y, g, t * t), zc + Math.sin(n * 3.3) * 0.35], 0.05, 0.05, 0.05, ROCKS[n % 3]); } // washed gravel drops on the heap
+  }
   if (big) { beam(add(B, UPV, -0.1), [T.x, T.y + 0.1, zc], 0.07, DARK, ZV); beam(add(B, UPV, -0.1), [T.x, T.y + 0.1, zc + 0.4], 0.05, STEEL, ZV); beam(add(B, UPV, -0.1), [T.x, T.y + 0.1, zc - 0.4], 0.05, STEEL, ZV); const g = groundAt(T.x + 1.2, zc); flat([T.x + 1.2, (T.y + g) / 2 - 0.3, zc], 0.08, Math.max(0.05, (T.y - g) / 2 - 0.3), 0.45, STEEL); }
 }
 function drawDozer(v) {
@@ -1583,10 +1595,10 @@ function selfTest() {
   ok(v.load.v > 0.9 * v.cap, 'the bucket fills in topsoil: ' + (v.load.v / YDV).toFixed(1) + ' yd in 4 s');
   ok(v.load.g > 20, 'dug on the starter lens, the bucket holds gold: $' + v.load.g.toFixed(0));
   ok(Math.abs(vol() - v0) < 0.01 && Math.abs(gold()) < 0.01, 'volume and gold are kept through a dig: ' + (vol() - v0).toExponential(1) + ' m3, $' + gold().toExponential(1));
-  inp.C = heap; run(90); const flat = groundAt(heap.x, heap.z), f0 = sum(fill), poured = v.load.v; let most = 0; inp.dump = 1; for (let i = 0; i < 200; i++) { run(1); most = Math.max(most, balls.length); } inp.dump = 0;
+  inp.C = heap; run(90); const lvl = groundAt(heap.x, heap.z), f0 = sum(fill), poured = v.load.v; let most = 0; inp.dump = 1; for (let i = 0; i < 200; i++) { run(1); most = Math.max(most, balls.length); } inp.dump = 0;
   ok(v.load.v === 0 && most > 20, 'the dump pours balls: ' + most + ' in the air at once');
   run(120);
-  ok(balls.length === 0 && Math.abs((sum(fill) - f0) * CELL - poured) < 1e-3 && groundAt(heap.x, heap.z) - flat > 0.3, 'dirt that comes to rest is ground again: two seconds on, one bucket is a heap of fill ' + (groundAt(heap.x, heap.z) - flat).toFixed(2) + ' m high and no ball is left');
+  ok(balls.length === 0 && Math.abs((sum(fill) - f0) * CELL - poured) < 1e-3 && groundAt(heap.x, heap.z) - lvl > 0.3, 'dirt that comes to rest is ground again: two seconds on, one bucket is a heap of fill ' + (groundAt(heap.x, heap.z) - lvl).toFixed(2) + ' m high and no ball is left');
   for (let c = 0; c < 12; c++) { inp.C = dug; run(60); inp.dig = 1; run(200); inp.dig = 0; inp.C = heap; run(90); inp.dump = 1; run(120); inp.dump = 0; }
   run(400);
   ok(lost === 0, 'no ball got under the ground: ' + lost);

@@ -109,7 +109,7 @@ The controls differ in these ways:
 
 F, E, R, H, B, Esc and the mouse wheel work as in the 2D game. There is no jump.
 
-The ground has a drawn pattern for each kind: grass, topsoil, gravel, clay, bedrock, frozen muck and quartz. The sun stands low in the west. The ground, the machines and the loose dirt cast shadows, pits and the feet of banks are darker, and the models have an ink outline.
+Water and gravel run down the sluice over its riffles while the plant washes, and flakes of gold gather behind the riffles as the poke fills. The ground has a drawn pattern for each kind: grass, topsoil, gravel, clay, bedrock, frozen muck and quartz. The sun stands low in the west. The ground, the machines and the loose dirt cast shadows, pits and the feet of banks are darker, and the models have an ink outline.
 
 The machines and the miner are drawn from the glTF models in `iso/models/`. The browser loads those files only from a web server. Opened as a file, the game draws them from boxes instead. To rebuild the models, run `blender -b --python iso/models/build.py`.
 
