@@ -91,7 +91,7 @@ The first season teaches the loop one step at a time on the coach line at the bo
 
 ## The isometric build
 
-`iso/` holds the same game rebuilt in 3D. The view is isometric. The ground is a 120 m by 32 m field that you dig in every direction, and loose dirt is balls that roll, heap and pour. The seasons, the bank, the catalog, the prices and the goal are the same as in the 2D game.
+`iso/` holds the same game rebuilt in 3D. The view is isometric. The ground is a 120 m by 32 m field that you dig in every direction, and loose dirt is lumps that fall, slide and pour. A lump that comes to rest becomes ground again. The seasons, the bank, the catalog, the prices and the goal are the same as in the 2D game.
 
 Open `iso/index.html`. It keeps its own save and its own best score, apart from the 2D game.
 
@@ -109,7 +109,9 @@ The controls differ in these ways:
 
 F, E, R, H, B, Esc and the mouse wheel work as in the 2D game. There is no jump.
 
-The excavator is drawn from `iso/models/excavator.glb`. The browser loads that file only from a web server. Opened as a file, the game draws the excavator from boxes instead. To rebuild the model, run `blender -b --python iso/models/excavator.py`.
+The ground has a drawn pattern for each kind: grass, topsoil, gravel, clay, bedrock, frozen muck and quartz. The sun stands low in the west. The ground, the machines and the loose dirt cast shadows, pits and the feet of banks are darker, and the models have an ink outline.
+
+The machines and the miner are drawn from the glTF models in `iso/models/`. The browser loads those files only from a web server. Opened as a file, the game draws them from boxes instead. To rebuild the models, run `blender -b --python iso/models/build.py`.
 
 The cutaway makes the ground between the camera and the miner, or the bucket, transparent. It lets you see into a pit.
 
@@ -122,7 +124,7 @@ The game differs from the 2D game in these ways:
 - The sluice puts its gold straight in the poke. There is no concentrate to pan out and no Shaker Table.
 - The Seismic Survey marks the ground with the depth of the pay in feet. A larger mark is richer pay.
 - In the fall the grass turns. Snow falls in the last 75 seconds of a season.
-- Loose dirt left out at freeze-up packs down into ground. It is not lost.
+- Dirt that comes to rest packs down into ground at once. It is not lost. F scoops it up again.
 
 ## Files
 
@@ -133,7 +135,7 @@ The game differs from the 2D game in these ways:
 | `vendor/rapier.js` | The Rapier 2D physics engine. Its licence, Apache 2.0, is in `vendor/RAPIER-LICENSE`. |
 | `spec/` | The design of the game in plain language. Start at `spec/README.md`. |
 | `iso/index.html`, `iso/game.js` | The isometric build: its page and the whole game |
-| `iso/models/` | Machine models as glTF files. `excavator.glb` is the excavator; `excavator.py` builds it in Blender. |
+| `iso/models/` | Machine models as glTF files, one a machine. `build.py` builds them in Blender. |
 | `iso/spike.js` | The first 3D experiment: earth and one excavator. No page loads it now. |
 | `vendor/rapier3d.js` | The Rapier 3D physics engine, for the isometric build. Same licence. |
 

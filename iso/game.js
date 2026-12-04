@@ -1,6 +1,6 @@
 // Paystreak in isometric 3D. Open iso/index.html. iso/index.html?selftest runs the checks.
 // Physics: Rapier3D (vendor/rapier3d.js). World units are metres, y points up, x runs from the creek (west) out along the claim (east), z runs across it.
-// The grid is the truth: the ground is a grid of heights, loose dirt is balls, and resting balls pack back into the grid as fill. Every piece of dirt carries its gold.
+// The grid is the truth: the ground is a grid of heights, loose dirt is balls while it moves, and a ball that comes to rest packs back into the grid as fill. Every piece of dirt carries its gold.
 'use strict';
 const R = RAPIER3D, QS = new URLSearchParams(location.search);
 
@@ -19,7 +19,7 @@ function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Ma
 // ---------- constants
 const CS = 0.25, NX = 480, NZ = 128, VX = NX + 1, VZ = NZ + 1, LX = NX * CS, LZ = NZ * CS, CELL = CS * CS, DT = 1 / 60; // the map is 120 m by 32 m
 // The yard is the load unit of the HUD and the catalog: YDV m3 of loose dirt, YD balls. One ball stands for BV of dirt, its own volume and the gaps around it in a pile.
-const YDV = 0.2, YD = 16, BV = YDV / YD, BALL_R = 0.125, MAX_BALLS = 1200, KEEP = 900; // KEEP: balls left lying before the oldest pack into the ground
+const YDV = 0.2, YD = 16, BV = YDV / YD, BALL_R = 0.125, MAX_BALLS = 1200, STILL = 20; // STILL: ticks a ball lies still before it packs into the ground
 // West to east: creek, tailings yard, plant floor, the face of the cut, haul road, then the three tracts of the claim.
 const CREEK_X = 5, YARD_X = 21, PIT_X = 29, CLAIM_X = 38, TRACT_END = [70, 95, LX], YARD_Y = -5.5, PLANT_Y = -4, WATER_Y = -6.2, MIDZ = LZ / 2;
 const SEASON_LEN = 390, OZ = 2000, DEED = 30000, RETIRE = 75000, SAVE_KEY = 'paystreak-iso-save-v1', BEST_KEY = 'paystreak-iso-best';
@@ -260,7 +260,7 @@ function ballOf(load) {
 
 // ---------- physics world
 let world, hf, lost = 0, stepMs = 0;
-const balls = [];
+const balls = []; let ballN = 0;
 const hfDesc = () => R.ColliderDesc.heightfield(NZ, NX, hgt, { x: LX, y: 1, z: LZ }).setTranslation(LX / 2, 0, LZ / 2).setFriction(MU);
 function initWorld() {
   world = new R.World({ x: 0, y: -9.81, z: 0 }); world.timestep = DT;
@@ -270,13 +270,18 @@ function initWorld() {
 // A ball of loose dirt carrying g dollars of gold. rk: it is rock. Dirt does not roll: with no spin a ball slides against friction, and a heap stands at its angle of repose.
 function spawnBall(x, y, z, vx, vy, vz, g = 0, rk = 0) {
   const b = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x, y, z).setLinvel(vx, vy, vz).setLinearDamping(0.2).lockRotations());
-  world.createCollider(R.ColliderDesc.ball(BALL_R).setFriction(MU).setRestitution(0), b); b.g = g; b.rk = rk; b.shade = balls.length % 3; balls.push(b); return b;
+  world.createCollider(R.ColliderDesc.ball(BALL_R).setFriction(MU).setRestitution(0), b); b.g = g; b.rk = rk; b.n = ballN++; b.shade = b.n % 3; b.still = 0; balls.push(b); return b;
 }
 function killBall(k) { world.removeRigidBody(balls[k]); balls.splice(k, 1); }
 function packBall(k) { const b = balls[k], p = b.translation(); deposit(p.x, p.z, BV, b.g, b.rk); killBall(k); }
 function settle() {
-  for (let k = balls.length - 1; k >= 0; k--) if (balls[k].translation().x < CREEK_X) { G.creek += balls[k].g; G.creekV += BV; killBall(k); } // the creek takes it
-  for (let k = 0, n = 0; k < balls.length && balls.length > KEEP && n < 8; k++) if (balls[k].isSleeping()) { packBall(k--); n++; }
+  for (let k = balls.length - 1; k >= 0; k--) {
+    const b = balls[k], p = b.translation(), v = b.linvel();
+    if (p.x < CREEK_X) { G.creek += b.g; G.creekV += BV; killBall(k); continue; } // the creek takes it
+    // Dirt that has come to rest is ground again. In the hopper it waits for the plant instead.
+    b.still = v.x * v.x + v.y * v.y + v.z * v.z < 0.04 ? b.still + 1 : 0;
+    if (b.still > STILL && !(S.up.sluice && inHop(p.x, p.z))) packBall(k);
+  }
   while (balls.length > MAX_BALLS) packBall(0);
 }
 // The ground changed: build its collider again, wake what rests on the changed part, and note the gold now showing there.
@@ -517,8 +522,14 @@ function tickMiner() {
     const bed = bedAt(sx, sz);
     pour(PL.load, n, sx, Math.max(PL.y + 0.8, groundAt(sx, sz) + 0.3, bed ? deckY(bed) + 0.4 : -99), sz, -uz, ux, 2, -1, ux * 2.5, uz * 2.5); if (n) sfx('drop', 0, 70);
   }
-  if (inp.f) for (let k = balls.length - 1, n = 0; k >= 0 && n < 2 && PL.load.v + BV <= handCap() + 1e-9; k--) { // scoop loose dirt within arm's reach back into the buckets
-    const p = balls[k].translation(); if (Math.hypot(p.x - PL.x, p.z - PL.z) < 1.5 && Math.abs(p.y - PL.y - 0.4) < 1.4) { takeBall(PL.load, k); n++; sfx('drop', 0, 70); }
+  if (inp.f) { // scoop loose dirt within arm's reach back into the buckets: two balls' worth a tick, of what still moves and of the fill that lies packed
+    let room = Math.min(2 * BV, handCap() - PL.load.v) + 1e-9; const r0 = room, lx = lockX();
+    for (let k = balls.length - 1; k >= 0 && room >= BV; k--) { const p = balls[k].translation(); if (Math.hypot(p.x - PL.x, p.z - PL.z) < 1.5 && Math.abs(p.y - PL.y - 0.4) < 1.4) { takeBall(PL.load, k); room -= BV; } }
+    for (let ix = Math.max(0, Math.ceil((PL.x - 1.5) / CS)); ix <= Math.min(NX, (PL.x + 1.5) / CS) && room > 1e-6; ix++) for (let iz = Math.max(0, Math.ceil((PL.z - 1.5) / CS)); iz <= Math.min(NZ, (PL.z + 1.5) / CS) && room > 1e-6; iz++) {
+      const i = vi(ix, iz); if (fill[i] < 1e-4 || Math.hypot(ix * CS - PL.x, iz * CS - PL.z) > 1.5 || Math.abs(hgt[i] - PL.y) > 1.4 || (ix * CS >= lx && kind[i] !== 3)) continue;
+      const [v, g, r] = takeTop(i, Math.min(fill[i], room / CELL), 0); PL.load.v += v; PL.load.g += g; PL.load.r += r; room -= v; touch(ix, iz);
+    }
+    if (room < r0 - 1e-6) sfx('drop', 0, 70);
   }
   if (edge.q) { PL.busy = S.up.discover >= 2 ? 1.4 : 1; sfx('sample'); }
   if (S.up.discover >= 1) {
@@ -536,7 +547,7 @@ function panOnce() {
   for (let k = 0; k < balls.length; k++) { const p = balls[k].translation(), d = Math.hypot(p.x - PL.x, p.z - PL.z); if (d < 5 && inWash(p.x, p.z)) near.push([d, k]); }
   for (const k of near.sort((a, b) => a[0] - b[0]).slice(0, YD).map(e => e[1]).sort((a, b) => b - a)) { const b = balls[k]; raw += b.g; got += b.g * REC.pan * (b.rk ? 0.5 : 1); killBall(k); need -= BV; n++; }
   for (let ix = Math.ceil((PIT_X - 3.5) / CS); ix * CS <= PIT_X && need > 1e-9; ix++) for (let iz = 28; iz <= 104 && need > 1e-9; iz++) {
-    const i = vi(ix, iz); if (fill[i] < 1e-4 || !inWash(ix * CS, iz * CS) || Math.hypot(ix * CS - PL.x, iz * CS - PL.z) > 5) continue;
+    const i = vi(ix, iz); if (fill[i] < 1e-4 || Math.hypot(ix * CS - PL.x, iz * CS - PL.z) > 5) continue; // the same strip of ground washYd() counts
     const rs = frock[i] / fill[i], [v, g] = takeTop(i, Math.min(fill[i], need / CELL), 0); raw += g; got += g * REC.pan * (1 - 0.5 * rs); need -= v; n++; touch(ix, iz);
   }
   if (n) {
@@ -1117,22 +1128,71 @@ function tick() {
 
 // ---------- rendering (WebGL2)
 const cv = $('cv'), gl = cv.getContext('webgl2', { antialias: true });
+// The sun: where it stands, and the shadow map both shaders read. Lit ground is warm, shade is cool.
+const SUN = norm([-0.6, 0.75, 0.12]), /* low in the west, 45 degrees off every one of the four views, so shadows show in all of them */ SMAP = 2048, SHADE = ['uniform mat4 uSVP; uniform highp sampler2DShadow uShadow;', 'float shade(vec3 p, vec3 n) {', // how much sun reaches a point: nine taps of the shadow map around it
+  '  vec3 c = (uSVP * vec4(p + n * 0.07, 1.)).xyz * 0.5 + 0.5; if (c.x < 0. || c.x > 1. || c.y < 0. || c.y > 1. || c.z > 1.) return 1.;',
+  '  float s = 0.; for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) s += texture(uShadow, vec3(c.xy + vec2(x, y) * ' + (1.3 / 2048) + ', c.z - 0.0003)); return s / 9.; }',];
 const TER_VS = ['#version 300 es', 'uniform mat4 uVP; uniform highp int uVZ; uniform float uCS;',
   'layout(location=0) in float aH; layout(location=1) in float aFill; layout(location=2) in float aOrig; layout(location=3) in float aG; layout(location=4) in float aB; layout(location=5) in float aF; layout(location=6) in float aKind; layout(location=7) in float aGold;',
   'out vec3 vP; out float vFill, vOrig, vG, vB, vF, vGold; flat out float vKind;',
   'void main() { int ix = gl_VertexID / uVZ, iz = gl_VertexID - ix * uVZ; vP = vec3(float(ix) * uCS, aH, float(iz) * uCS); vFill = aFill; vOrig = aOrig; vG = aG; vB = aB; vF = aF; vKind = aKind; vGold = aGold; gl_Position = uVP * vec4(vP, 1.); }'].join('\n');
 const TER_FS = ['#version 300 es', 'precision highp float;', 'in vec3 vP; in float vFill, vOrig, vG, vB, vF, vGold; flat in float vKind; out vec4 o;',
-  'uniform vec3 uFocus[2], uToCam; uniform float uCut, uCutR, uCS, uLock, uFall, uSnow; uniform highp int uVZ, uVX; uniform sampler2D uH;',
+  'uniform vec3 uFocus[2], uToCam; uniform float uCut, uCutR, uCS, uLock, uFall, uSnow; uniform highp int uVZ, uVX; uniform sampler2D uH;', ...SHADE,
   'float gnd(vec2 p) { ivec2 g = clamp(ivec2(round(p / uCS)), ivec2(0), ivec2(uVX - 1, uVZ - 1)); return texelFetch(uH, ivec2(g.y, g.x), 0).r; }',
   'const float B[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);',
   'float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
-  'vec3 ground(float d, int k) {', // the colour of each kind of ground, by depth under the first surface
-  '  if (k == 3) return vP.y > -0.5 ? vec3(0.50, 0.44, 0.36) : vP.x < ' + CREEK_X + '.0 ? vec3(0.30, 0.31, 0.30) : vec3(0.43, 0.40, 0.36);',
-  '  if (d >= vB + 0.75) return vec3(0.25, 0.26, 0.31);',
-  '  if (d >= vB) return vec3(0.40, 0.38, 0.41);',
-  '  if (k == 1 && d < vF) return d < 0.07 ? vec3(0.50, 0.55, 0.42) : vec3(0.52, 0.60, 0.66);',
-  '  if (k == 2 && d >= vF) return vec3(0.86, 0.84, 0.80);',
-  '  return d < 0.07 ? mix(vec3(0.40, 0.48, 0.26), vec3(0.60, 0.47, 0.20), uFall) : d < 0.5 ? vec3(0.42, 0.30, 0.19) : d < vG ? vec3(0.56, 0.51, 0.43) : vec3(0.45, 0.27, 0.21);',
+  'float h3(vec3 p) { p = fract(p * 0.3183099 + 0.1) * 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }',
+  'float vn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); vec2 e = vec2(0., 1.);', // smooth noise, 0 to 1, one lump a unit
+  '  return mix(mix(mix(h3(i), h3(i + e.yxx), f.x), mix(h3(i + e.xyx), h3(i + e.yyx), f.x), f.y), mix(mix(h3(i + e.xxy), h3(i + e.yxy), f.x), mix(h3(i + e.xyy), h3(i + e.yyy), f.x), f.y), f.z); }',
+  'vec3 stones(vec2 p) { vec2 i = floor(p), f = fract(p); float d1 = 9., d2 = 9., id = 0.;', // x: how far to the middle of the nearest stone. y: how far to the seam around it. z: a number of its own
+  '  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) { vec2 g = vec2(x, y), c = i + g, o = g + vec2(hash(c), hash(c + 31.7)) - f; float d = dot(o, o); if (d < d1) { d2 = d1; d1 = d; id = hash(c + 7.3); } else if (d < d2) d2 = d; }',
+  '  return vec3(sqrt(d1), sqrt(d2) - sqrt(d1), id); }',
+  'vec3 ground(float d, int k, vec3 n, float fine) {', // the look of each kind of ground, by depth under the first surface. fine: 1 where the view is close enough to show single stones
+  '  vec3 p = vP, c, s; float n1 = vn(p * 0.8), n2 = 0.55 * vn(p * 4.) + 0.45 * vn(vec3(mat2(0.8, -0.6, 0.6, 0.8) * p.xz, p.y) * 7.3 + 3.), n3 = mix(0.5, vn(p * 17.), fine);', // n2 is two layers, one turned, so its lumps do not line up in squares
+  '  float dw = d + (n1 - 0.5) * 0.16 + (n2 - 0.5) * 0.06;', // the beds do not lie ruler-straight
+  '  vec2 uv = n.y > 0.5 ? p.xz : abs(n.x) > abs(n.z) ? p.zy : p.xy;', // stones are laid out flat on the ground and upright on a wall
+  '  if (vFill * 10. + n2 > 1.) {', // loose fill: clods. In the yard it is washed gravel
+  '    s = stones(uv * 9.); c = p.x < ' + YARD_X + '.0 ? mix(vec3(0.46, 0.47, 0.50), vec3(0.65, 0.65, 0.66), s.z) : mix(vec3(0.52, 0.39, 0.24), vec3(0.67, 0.53, 0.35), s.z);',
+  '    return c * mix(1., (0.70 + 0.30 * smoothstep(0., 0.15, s.y)) * (1.08 - 0.22 * s.x), fine) * (0.92 + 0.16 * n1);',
+  '  }',
+  '  if (k == 3) {',
+  '    if (p.y > -0.5) { s = stones(uv * 14.); return vec3(0.50, 0.44, 0.36) * (0.9 + 0.2 * n1) * mix(1., 0.86 + 0.24 * s.z, fine); }', // the road: packed, fine stones
+  '    if (p.x < ' + CREEK_X + '.0) { s = stones(uv * 3.5); return mix(vec3(0.25, 0.27, 0.27), vec3(0.41, 0.41, 0.39), s.z) * (0.70 + 0.30 * smoothstep(0., 0.12, s.y)); }', // the creek bed: cobbles
+  '    return vec3(0.43, 0.40, 0.36) * (0.84 + 0.22 * n2 + 0.10 * n1);', // the floor of the cut
+  '  }',
+  '  if (dw >= vB) {', // bedrock: beds that dip east, cut into blocks by joints. Darker and more massive lower down
+  '    bool deep = dw >= vB + 0.75; s = stones(uv * (deep ? 1.1 : 2.2));',
+  '    c = (deep ? vec3(0.25, 0.26, 0.31) : vec3(0.40, 0.38, 0.41)) * (0.88 + 0.2 * s.z) * (0.93 + 0.12 * sin((p.y * 4. + p.x * 0.9 + p.z * 0.5 + n1 * 2.) * 6.283));',
+  '    return c * (1. - 0.3 * (1. - smoothstep(0., 0.04, s.y))) * (0.95 + 0.1 * n3);',
+  '  }',
+  '  if (k == 1 && dw < vF) {', // frozen muck: moss on top, then silt with lenses of clear ice
+  '    if (d < 0.07) { c = mix(vec3(0.44, 0.50, 0.36), vec3(0.56, 0.58, 0.44), n1); return mix(c, vec3(0.66, 0.62, 0.50), 0.5 * smoothstep(0.55, 0.75, vn(p * 2.7 + 5.))) * (0.92 + 0.16 * n3); }',
+  '    return mix(mix(vec3(0.44, 0.52, 0.59), vec3(0.56, 0.64, 0.70), n2), vec3(0.80, 0.88, 0.93), smoothstep(0.62, 0.72, vn(vec3(p.x * 2.2, p.y * 20., p.z * 2.2))));',
+  '  }',
+  '  if (k == 2 && dw >= vF) {', // reef quartz: crystal faces, rusty seams, smoky patches
+  '    s = stones(uv * 3.); c = vec3(0.86, 0.84, 0.80) * (0.9 + 0.12 * s.z);',
+  '    c = mix(c, vec3(0.62, 0.44, 0.30), 0.75 * (1. - smoothstep(0.015, 0.05, abs(vn(p * 2.4 + 3.) - 0.5))));',
+  '    return mix(c, vec3(0.62, 0.63, 0.66), 0.5 * smoothstep(0.6, 0.8, n2));',
+  '  }',
+  '  if (d < 0.07) {', // grass: light and dark patches, dry tufts, blades. It turns in the fall
+  '    s = stones(uv * 4.); c = mix(vec3(0.35, 0.45, 0.23), vec3(0.45, 0.52, 0.27), n1 * 0.65 + n2 * 0.35);',
+  '    c = mix(c, vec3(0.56, 0.55, 0.30), 0.35 * smoothstep(0.55, 0.8, vn(p * 1.7 + 9.)));',
+  '    c = mix(c, vec3(0.60, 0.47, 0.20) * (0.85 + 0.3 * n1), uFall);',
+  '    c *= 1. - 0.16 * fine * step(0.45, s.z) * (1. - smoothstep(0.12, 0.34, s.x));', // tussocks
+  '    return c * (0.86 + 0.28 * mix(0.5, vn(vec3(p.x * 30., p.z * 9., 1.)), fine));',
+  '  }',
+  '  if (dw < 0.5) {', // topsoil: clods, a stone here and there
+  '    s = stones(uv * 6.); c = vec3(0.42, 0.30, 0.19) * (0.8 + 0.4 * n2);',
+  '    if (s.z > 0.8) c = mix(c, vec3(0.58, 0.52, 0.44), fine * (1. - smoothstep(0.18, 0.24, s.x)));',
+  '    return c * (0.94 + 0.12 * n3);',
+  '  }',
+  '  if (dw < vG) {', // gravel: tan, grey and rusty stones
+  '    s = stones(uv * 9.); c = s.z < 0.4 ? vec3(0.62, 0.56, 0.45) : s.z < 0.75 ? vec3(0.50, 0.49, 0.47) : vec3(0.58, 0.44, 0.32);',
+  '    return mix(vec3(0.56, 0.51, 0.43), c * (0.70 + 0.30 * smoothstep(0., 0.15, s.y)) * (1.1 - 0.25 * s.x), fine) * (0.92 + 0.16 * n1);',
+  '  }',
+  '  s = stones(uv * 12.); c = vec3(0.45, 0.27, 0.21) * (0.86 + 0.28 * vn(vec3(p.x * 1.3, p.y * 16., p.z * 1.3)));', // pay: red clay in thin beds, with small stones
+  '  if (s.z > 0.6) c = mix(c, vec3(0.60, 0.42, 0.30), fine * (1. - smoothstep(0.2, 0.3, s.x)));',
+  '  return c * (0.94 + 0.12 * n2);',
   '}',
   'void main() {',
   '  float a = 0.;',
@@ -1144,21 +1204,23 @@ const TER_FS = ['#version 300 es', 'precision highp float;', 'in vec3 vP; in flo
   '  if (a * uCut * 0.86 > (B[(int(gl_FragCoord.x) & 3) + ((int(gl_FragCoord.y) & 3) << 2)] + 0.5) / 16.) discard;',
   '  vec3 n = normalize(cross(dFdx(vP), dFdy(vP))); if (n.y < 0.) n = -n;',
   '  float d = vOrig - vP.y; int k = int(vKind + 0.5);',
-  '  vec3 c = ground(d, k);',
-  '  c = mix(c, vP.x < ' + YARD_X + '.0 ? vec3(0.55, 0.56, 0.58) : vec3(0.61, 0.47, 0.30), clamp(vFill * 10., 0., 1.));', // loose fill; in the yard it is washed gravel
-  '  c *= 0.93 + 0.14 * hash(floor(vP.xz * 8.) + floor(vP.y * 8.));',
+  '  float fine = 1. - smoothstep(0.03, 0.08, max(length(dFdx(vP)), length(dFdy(vP))));',
+  '  vec3 c = ground(d, k, n, fine);',
   '  c = mix(c, vec3(0.90, 0.92, 0.95), uSnow * smoothstep(0.75, 0.95, n.y) * (0.4 + 0.45 * step(hash(floor(vP.xz * 3.)), uSnow)));', // snow settles on what lies flat
   '  if (vP.x > uLock && k != 3) c = mix(c, vec3(dot(c, vec3(0.33))), 0.5) * 0.92;', // ground past the stakes
-  '  float l = 0.42 + 0.58 * max(0., dot(n, normalize(vec3(-0.4, 0.8, 0.45))));',
-  '  c *= l * (1. - 0.05 * clamp(d, 0., 6.));',
+  '  float ao = 0.;', // ambient occlusion: ground that stands higher close by shuts out the sky, so pits and the feet of banks are darker
+  '  for (int i = 0; i < 6; i++) { vec2 dir = vec2(cos(float(i) * 1.0472 + 0.3), sin(float(i) * 1.0472 + 0.3)); ao += clamp((gnd(vP.xz + dir * 0.6) - vP.y) / 0.6, 0., 1.) + clamp((gnd(vP.xz + dir * 1.6) - vP.y) / 1.6, 0., 1.); }',
+  '  c *= (vec3(0.42, 0.45, 0.53) + vec3(0.61, 0.58, 0.50) * max(0., dot(n, vec3(' + SUN + '))) * shade(vP, n)) * (1. - 0.5 * ao / 12.) * (1. - 0.05 * clamp(d, 0., 6.));',
   '  float gn = clamp(log2(1. + max(0., vGold - 1.5) / 6.), 0., 5.); vec2 cell = floor(vP.xz * 10.) + floor(vP.y * 10.) * 7.3;', // colour: gold specks in open ground, more of them the richer it is
   '  if (hash(cell + 3.7) < gn * 0.045) c = mix(vec3(1.0, 0.80, 0.22), vec3(1.0, 0.96, 0.72), step(4., gn) * step(0.5, hash(cell)));',
   '  o = vec4(c, 1.);',
   '}'].join('\n');
-const INS_VS = ['#version 300 es', 'uniform mat4 uVP;', 'layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in mat4 aM; layout(location=6) in vec3 aC;', 'out vec3 vN, vC;',
-  'void main() { vN = mat3(aM) * aN; vC = aC; gl_Position = uVP * aM * vec4(aP, 1.); }'].join('\n');
-const INS_FS = ['#version 300 es', 'precision highp float;', 'in vec3 vN, vC; out vec4 o;',
-  'void main() { o = vec4(vC * (0.45 + 0.55 * max(0., dot(normalize(vN), normalize(vec3(-0.4, 0.8, 0.45))))), 1.); }'].join('\n');
+// uOut: above zero, the mesh is drawn swollen by that much along aO and in ink: with its front faces culled, that leaves an outline.
+const INS_VS = ['#version 300 es', 'uniform mat4 uVP; uniform float uOut;', 'layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in mat4 aM; layout(location=6) in vec3 aC; layout(location=7) in vec3 aO;', 'out vec3 vN, vC, vW;',
+  'void main() { vN = mat3(aM) * aN; vC = aC; vW = (aM * vec4(aP, 1.)).xyz; if (uOut > 0.) vW += normalize(mat3(aM) * aO) * uOut; gl_Position = uVP * vec4(vW, 1.); }'].join('\n');
+const INS_FS = ['#version 300 es', 'precision highp float;', 'in vec3 vN, vC, vW; out vec4 o; uniform float uOut;', ...SHADE,
+  'void main() { if (uOut > 0.) { o = vec4(0.09, 0.075, 0.07, 1.); return; } vec3 n = normalize(vN); o = vec4(vC * (vec3(0.42, 0.45, 0.53) + vec3(0.61, 0.58, 0.50) * max(0., dot(n, vec3(' + SUN + '))) * shade(vW, n)), 1.); }'].join('\n');
+const NO_FS = '#version 300 es\nprecision highp float;\nvoid main() {}'; // for the shadow map: depth only
 function program(vs, fs) {
   const p = gl.createProgram();
   for (const [t, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); gl.attachShader(p, s); }
@@ -1176,10 +1238,16 @@ function ballMesh() { // an octahedron, each face split in four
   for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) { const a = [x, 0, 0], b = [0, y, 0], c = [0, 0, z], ab = mid(a, b), bc = mid(b, c), ca = mid(c, a); for (const t of [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]) for (const p of t) P.push(...p); }
   return [P, P];
 }
-let terProg, insProg, terVao, terBuf, hTex, cube, ball; const TER = () => [hgt, fill, orig, dG, dB, dF, Float32Array.from(kind), gsurf]; /* what the ground's picture is drawn from: a number a grid point each */ const INST = 19, inst = new Float32Array(INST * 4096), binst = new Float32Array(INST * (MAX_BALLS + 64)); let nInst = 0;
-function instMesh([P, Nn]) {
+function rockMesh() { // the ball with each corner pushed in or out and flat faces: a lump of dirt or rock
+  const [B] = ballMesh(), P = [], Nn = [];
+  for (let i = 0; i < B.length; i += 3) { const k = 0.8 + 0.45 * (Math.abs(Math.sin(B[i] * 12.9 + B[i + 1] * 78.2 + B[i + 2] * 37.7) * 43758.5) % 1); P.push(B[i] * k, B[i + 1] * k, B[i + 2] * k); }
+  for (let i = 0; i < P.length; i += 9) { const a = P.slice(i, i + 3); let n = norm(cross(add(P.slice(i + 3, i + 6), a, -1), add(P.slice(i + 6, i + 9), a, -1))); if (dot(n, a) < 0) n = add([0, 0, 0], n, -1); Nn.push(...n, ...n, ...n); }
+  return [P, Nn];
+}
+let terProg, insProg, shTer, shIns, shFB, shTex, terVao, terBuf, hTex, cube, ball; const TER = () => [hgt, fill, orig, dG, dB, dF, Float32Array.from(kind), gsurf]; /* what the ground's picture is drawn from: a number a grid point each */ const INST = 19, inst = new Float32Array(INST * 4096), binst = new Float32Array(INST * (MAX_BALLS + 64)); let nInst = 0;
+function instMesh([P, Nn, O = Nn]) { // O: the direction each vertex swells in for an outline
   const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
-  for (const [loc, data] of [[0, P], [1, Nn]]) { gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0); }
+  for (const [loc, data] of [[0, P], [1, Nn], [7, O]]) { gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0); }
   const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   for (let k = 0; k < 5; k++) { gl.enableVertexAttribArray(2 + k); gl.vertexAttribPointer(2 + k, k < 4 ? 4 : 3, gl.FLOAT, false, INST * 4, k * 16); gl.vertexAttribDivisor(2 + k, 1); }
   return { vao, buf, n: P.length / 3 };
@@ -1187,7 +1255,7 @@ function instMesh([P, Nn]) {
 // ---------- models: glTF binary files, drawn in place of the box machines once one has loaded. A model is a set of named parts, a part is one piece per ink.
 // ponytail: reads what Blender's exporter writes for plain meshes: indexed triangles, positions and normals in their own buffer views, a base colour per material.
 // No textures, skins, animations or node rotations: the game places every part itself. Add those here if a model comes to need them.
-const MODELS = {}, MODEL_DIR = document.currentScript ? new URL('models/', document.currentScript.src).href : '', one = new Float32Array(INST);
+const MODELS = {}, MODEL_DIR = document.currentScript ? new URL('models/', document.currentScript.src).href : '', partQ = [], partData = new Float32Array(INST * 512); // partQ: the meshes of the parts to draw this frame, their instance rows in partData
 function parseGLB(buf) {
   const dv = new DataView(buf); if (buf.byteLength < 28 || dv.getUint32(0, true) !== 0x46546C67) throw new Error('not a glTF binary file');
   const jl = dv.getUint32(12, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jl))), bin = 28 + jl, parts = {};
@@ -1202,16 +1270,26 @@ function parseGLB(buf) {
 function loadModel(name) { // from a page opened as a file the browser refuses, and the boxes stay
   if (typeof XMLHttpRequest === 'undefined' || !MODEL_DIR) return;
   const x = new XMLHttpRequest(); x.open('GET', MODEL_DIR + name + '.glb'); x.responseType = 'arraybuffer'; x.onerror = () => {};
-  x.onload = () => { try { const parts = parseGLB(x.response); for (const k in parts) for (const p of parts[k]) p.mesh = instMesh([p.P, p.N]); MODELS[name] = parts; } catch (e) { console.warn('model ' + name + ': ' + e.message); } };
+  x.onload = () => { try {
+    const parts = parseGLB(x.response);
+    for (const k in parts) for (const p of parts[k]) { // an outline wants one direction a corner, so the faces that meet there swell together: the mean of their normals
+      const sum = new Map(), key = i => Math.round(p.P[i] * 500) + ',' + Math.round(p.P[i + 1] * 500) + ',' + Math.round(p.P[i + 2] * 500), O = [];
+      for (let i = 0; i < p.P.length; i += 3) { const s = sum.get(key(i)) || sum.set(key(i), [0, 0, 0]).get(key(i)); s[0] += p.N[i]; s[1] += p.N[i + 1]; s[2] += p.N[i + 2]; }
+      for (let i = 0; i < p.P.length; i += 3) O.push(...norm(sum.get(key(i))));
+      p.mesh = instMesh([p.P, p.N, O]);
+    }
+    MODELS[name] = parts; } catch (e) { console.warn('model ' + name + ': ' + e.message); } };
   try { x.send(); } catch (e) {}
 }
 // One part of a model, its origin at o and its axes along X, Y and Z, scaled along each.
 function drawPart(part, o, X, Y, Z, sx, sy = sx, sz = sx) {
-  for (const p of part || []) { one.set([X[0] * sx, X[1] * sx, X[2] * sx, 0, Y[0] * sy, Y[1] * sy, Y[2] * sy, 0, Z[0] * sz, Z[1] * sz, Z[2] * sz, 0, o[0], o[1], o[2], 1, p.col[0], p.col[1], p.col[2]]); drawInst(p.mesh, one, 1); }
+  for (const p of part || []) { if (partQ.length >= 512) return; partData.set([X[0] * sx, X[1] * sx, X[2] * sx, 0, Y[0] * sy, Y[1] * sy, Y[2] * sy, 0, Z[0] * sz, Z[1] * sz, Z[2] * sz, 0, o[0], o[1], o[2], 1, p.col[0], p.col[1], p.col[2]], partQ.length * INST); partQ.push(p.mesh); }
 }
+const OUTLINE_CULL = 0x0404; // gl.FRONT
+function drawParts() { for (let k = 0; k < partQ.length; k++) drawInst(partQ[k], partData.subarray(k * INST, k * INST + INST), 1); }
 function drawInst(m, data, count) { if (!count) return; gl.bindVertexArray(m.vao); gl.bindBuffer(gl.ARRAY_BUFFER, m.buf); gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, count * INST), gl.DYNAMIC_DRAW); gl.drawArraysInstanced(gl.TRIANGLES, 0, m.n, count); }
 function initGL() {
-  terProg = program(TER_VS, TER_FS); insProg = program(INS_VS, INS_FS); cube = instMesh(cubeMesh()); ball = instMesh(ballMesh());
+  terProg = program(TER_VS, TER_FS); insProg = program(INS_VS, INS_FS); cube = instMesh(cubeMesh()); ball = instMesh(rockMesh());
   terVao = gl.createVertexArray(); gl.bindVertexArray(terVao);
   const attr = (loc, data, usage) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, usage); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 1, gl.FLOAT, false, 0, 0); return b; };
   terBuf = TER().map((a, k) => attr(k, a, gl.DYNAMIC_DRAW));
@@ -1221,6 +1299,12 @@ function initGL() {
   hTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, hTex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32F, VZ, VX); // the heights again, for the cutaway: texel (iz, ix)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.enable(gl.DEPTH_TEST); gl.clearColor(0.105, 0.137, 0.188, 1);
+  // the shadow map: the scene's depth as the sun sees it, compared in the shaders
+  shTer = program(TER_VS, NO_FS); shIns = program(INS_VS, NO_FS);
+  shTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, shTex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SMAP, SMAP);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL); gl.activeTexture(gl.TEXTURE0);
+  shFB = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, shFB); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shTex, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 // One box: centre c, axes X Y Z, half sizes, colour.
 function boxAt(c, X, Y, Z, hx, hy, hz, col) { inst.set([X[0] * hx, X[1] * hx, X[2] * hx, 0, Y[0] * hy, Y[1] * hy, Y[2] * hy, 0, Z[0] * hz, Z[1] * hz, Z[2] * hz, 0, c[0], c[1], c[2], 1, col[0], col[1], col[2]], nInst++ * INST); }
@@ -1232,18 +1316,39 @@ function beam(a, b, th, col, sd) { // a bar from a to b. sd: a direction square 
   const X = norm(add(b, a, -1)); sd = sd || norm(cross(X, Math.abs(X[1]) > 0.95 ? XV : UPV));
   boxAt(scale(add(a, b), 0.5), X, cross(sd, X), sd, Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 2 + th * 0.5, th, th * 0.8, col);
 }
+let gaitW = 0, gait = 0; // the walk phase last drawn, and how far into a stride the legs swing: they come to rest when the miner stands
+// The miner from the model: legs that stride and kneel, arms that reach for what they hold, buckets or a wheelbarrow, a spade or a pick.
+function drawMinerModel(M, f, sd, at, k) {
+  gait = lerp(gait, PL.walk !== gaitW ? 1 : 0, 0.2); gaitW = PL.walk;
+  const hip = 0.5 + k, sw = k < 0 ? Math.acos(clamp(hip / 0.5, 0, 1)) : Math.sin(PL.walk) * 0.55 * gait; // kneeling: one foot forward, one back
+  for (const b of [-1, 1]) { const a = b * sw; drawPart(M.leg, at(0, hip, b * 0.1), add(scale(f, Math.cos(a)), UPV, Math.sin(a)), add(scale(UPV, Math.cos(a)), f, -Math.sin(a)), sd, 1); }
+  drawPart(M.body, at(0, k, 0), f, UPV, sd, 1);
+  const arm = (b, to) => { const sh = at(0, 0.96 + k, b * 0.26), Y = norm(add(sh, to, -1)), X = norm(cross(Y, sd)); drawPart(M.arm, sh, X, Y, cross(X, Y), 1); };
+  const q = PL.load.v / handCap(), dirt = PL.load.r > PL.load.v * 0.5 ? ROCKS[0] : DIRT, barrow = S.up.haul >= 1, swing = PL.swing > 0;
+  if (barrow) { drawPart(M.barrow, at(0, 0, 0), f, UPV, sd, 1); if (q > 0.01) boxAt(at(0.71, 0.53 + 0.08 * q, 0), f, UPV, sd, 0.24, 0.08 * q + 0.01, 0.19, dirt); }
+  else for (const b of [-1, 1]) { drawPart(M.bucket, at(0.05, 0.24, b * 0.34), f, UPV, sd, 1); if (q > 0.01) boxAt(at(0.05, 0.47 + 0.03 * q, b * 0.34), f, UPV, sd, 0.07, 0.02 + 0.03 * q, 0.07, dirt); }
+  // the tool: at rest held at the side, or laid across the barrow; swung, it reaches for the aim point
+  const hand = swing || !barrow ? at(0.3, 0.62 + k, 0.3) : at(0.4, 0.6, 0.12), w = 1 - PL.swing * 0.5;
+  const tip = swing ? [lerp(hand[0], PL.aim.x, w), groundAt(PL.aim.x, PL.aim.z) + PL.swing * 0.7, lerp(hand[2], PL.aim.z, w)] : barrow ? at(1.02, 0.64, -0.1) : at(0.62, 0.12 + k * 0.4, 0.34);
+  const X = norm(add(tip, hand, -1)), Z = norm(cross(X, UPV)), Y = cross(Z, X), len = Math.hypot(tip[0] - hand[0], tip[1] - hand[1], tip[2] - hand[2]);
+  drawPart(M.handle, hand, X, Y, Z, len, 1, 1); drawPart(S.up.dig ? M.pick : M.spade, tip, X, Y, Z, 1);
+  arm(-1, barrow ? at(0.18, 0.52, -0.2) : at(0.05, 0.54, -0.34));
+  arm(1, swing || !barrow ? hand : at(0.18, 0.52, 0.2));
+}
 function drawMiner() {
   const c = Math.cos(PL.face), s = Math.sin(PL.face), f = [c, 0, s], sd = [-s, 0, c], at = (a, h, b) => [PL.x + c * a - s * b, PL.y + h, PL.z + s * a + c * b], bx = (p, hx, hy, hz, col) => boxAt(p, f, UPV, sd, hx, hy, hz, col);
-  const st = Math.sin(PL.walk) * 0.16, k = PL.panning ? -0.22 : PL.busy > 0 ? -0.12 : 0; // kneels to pan and to sample
+  const st = Math.sin(PL.walk) * 0.16, k = PL.panning ? -0.22 : PL.busy > 0 ? -0.12 : 0, q = PL.load.v / handCap(); // kneels to pan and to sample
+  if (MODELS.miner) drawMinerModel(MODELS.miner, f, sd, at, k); else {
   bx(at(st, 0.24, -0.1), 0.07, 0.24, 0.07, PANTS); bx(at(-st, 0.24, 0.1), 0.07, 0.24, 0.07, PANTS);
   bx(at(0, 0.74 + k, 0), 0.12, 0.27, 0.2, SHIRT); bx(at(0, 1.13 + k, 0), 0.11, 0.11, 0.11, SKIN); bx(at(0, 1.26 + k, 0), 0.2, 0.02, 0.2, HAT); bx(at(0, 1.32 + k, 0), 0.12, 0.06, 0.12, HAT);
   // the load: two buckets, or a wheelbarrow
-  const q = PL.load.v / handCap(), dirt = PL.load.r > PL.load.v * 0.5 ? ROCKS[0] : DIRT;
+  const dirt = PL.load.r > PL.load.v * 0.5 ? ROCKS[0] : DIRT;
   if (S.up.haul >= 1) { bx(at(0.7, 0.42, 0), 0.3, 0.14, 0.24, STEEL); bx(at(1.05, 0.14, 0), 0.14, 0.14, 0.04, DARK); if (q > 0.01) bx(at(0.7, 0.56 + 0.1 * q, 0), 0.26, 0.1 * q + 0.01, 0.2, dirt); }
   else for (const b of [-1, 1]) { bx(at(0.05, 0.4, b * 0.34), 0.1, 0.12, 0.1, STEEL); if (q > 0.01) bx(at(0.05, 0.5 + 0.04 * q, b * 0.34), 0.08, 0.03 + 0.03 * q, 0.08, dirt); }
   // the shovel, swung at the aim point
   const hand = at(0.2, 0.85 + k, 0.18), w = 1 - PL.swing * 0.5, tip = PL.swing > 0 ? [lerp(hand[0], PL.aim.x, w), groundAt(PL.aim.x, PL.aim.z) + PL.swing * 0.7, lerp(hand[2], PL.aim.z, w)] : at(0.55, 0.2, 0.3);
   beam(hand, tip, 0.025, WOOD); boxAt(tip, f, UPV, sd, 0.08, 0.02, 0.07, S.up.dig ? DARK : STEEL);
+  }
   if (PL.veh || PL.busy > 0) return;
   for (let a = 0; a < 8; a++) { const x = PL.aim.x + Math.cos(a * Math.PI / 4) * handRad(), z = PL.aim.z + Math.sin(a * Math.PI / 4) * handRad(); flat([x, groundAt(x, z) + 0.03, z], 0.03, 0.02, 0.03, inp.dig ? (q >= 1 ? [0.9, 0.25, 0.2] : [1, 0.6, 0.15]) : inp.dump ? [0.4, 0.75, 1] : [0.95, 0.95, 0.9]); }
 }
@@ -1271,12 +1376,17 @@ function drawOverlay(dpr) {
 }
 function drawTruck(v) {
   const { P, f, u, s } = frameOf(v), k = v.s, at = (a, b, c) => add(add(add(P, f, a * k), u, b * k), s, c * k), bx = (c, hx, hy, hz, col) => boxAt(c, f, u, s, hx * k, hy * k, hz * k, col);
-  for (const a of [-1.6, -0.6, 1.5]) for (const sd of [-1, 1]) bx(at(a, 0.35, sd * 0.85), 0.36, 0.35, 0.16, DARK);
-  bx(at(0, 0.62, 0), 2.3, 0.1, 0.75, STEEL); bx(at(1.6, 1.25, 0), 0.6, 0.55, 0.85, YEL); bx(at(2.22, 1.45, 0), 0.02, 0.25, 0.7, GLASS);
+  const M = MODELS.truck;
+  if (M) drawPart(M.chassis, P, f, u, s, k);
+  else {
+    for (const a of [-1.6, -0.6, 1.5]) for (const sd of [-1, 1]) bx(at(a, 0.35, sd * 0.85), 0.36, 0.35, 0.16, DARK);
+    bx(at(0, 0.62, 0), 2.3, 0.1, 0.75, STEEL); bx(at(1.6, 1.25, 0), 0.6, 0.55, 0.85, YEL); bx(at(2.22, 1.45, 0), 0.02, 0.25, 0.7, GLASS);
+  }
   // the bed tips about its rear edge
   const a = v.tip * 0.75, X = add(scale(f, Math.cos(a)), u, Math.sin(a)), Y = add(scale(u, Math.cos(a)), f, -Math.sin(a)), piv = at(-2.2, 0.75, 0), bat = (p, q, r = 0) => add(add(add(piv, X, p * k), Y, q * k), s, r * k), bb = (c, hx, hy, hz, col) => boxAt(c, X, Y, s, hx * k, hy * k, hz * k, col);
-  bb(bat(1.55, 0.05), 1.6, 0.06, 0.98, YEL2); bb(bat(1.55, 0.5, -0.95), 1.6, 0.42, 0.05, YEL2); bb(bat(1.55, 0.5, 0.95), 1.6, 0.42, 0.05, YEL2); bb(bat(3.12, 0.55), 0.05, 0.48, 0.98, YEL2);
-  const q = v.load.v / v.cap; if (q > 0.01) bb(bat(1.55, 0.14 + 0.36 * q), 1.5, 0.36 * q + 0.01, 0.88, v.load.r > v.load.v * 0.5 ? ROCKS[0] : DIRT);
+  if (M) drawPart(M.bed, piv, X, Y, s, k);
+  else { bb(bat(1.55, 0.05), 1.6, 0.06, 0.98, YEL2); bb(bat(1.55, 0.5, -0.95), 1.6, 0.42, 0.05, YEL2); bb(bat(1.55, 0.5, 0.95), 1.6, 0.42, 0.05, YEL2); bb(bat(3.12, 0.55), 0.05, 0.48, 0.98, YEL2); }
+  const q = v.load.v / v.cap; if (q > 0.01) bb(bat(M ? 1.7 : 1.55, 0.14 + 0.36 * q), M ? 1.36 : 1.5, 0.36 * q + 0.01, 0.88, v.load.r > v.load.v * 0.5 ? ROCKS[0] : DIRT);
 }
 function drawPlant() {
   if (!S.up.sluice) return;
@@ -1301,13 +1411,21 @@ function drawPlant() {
 }
 function drawDozer(v) {
   const { P, f, u, s } = frameOf(v), k = v.s, at = (a, b, c) => add(add(add(P, f, a * k), u, b * k), s, c * k), bx = (c, hx, hy, hz, col) => boxAt(c, f, u, s, hx * k, hy * k, hz * k, col);
-  for (const sd of [-1, 1]) bx(at(0, 0.32, sd * 0.82), 1.6, 0.32, 0.24, DARK);
-  bx(at(-0.1, 0.85, 0), 1.25, 0.3, 0.6, YEL); bx(at(0.75, 1.0, 0), 0.5, 0.2, 0.52, YEL2); bx(at(-0.55, 1.5, 0), 0.5, 0.38, 0.5, YEL2); bx(at(-0.03, 1.55, 0), 0.02, 0.26, 0.42, GLASS);
+  const M = MODELS.dozer;
+  if (M) drawPart(M.body, P, f, u, s, k);
+  else {
+    for (const sd of [-1, 1]) bx(at(0, 0.32, sd * 0.82), 1.6, 0.32, 0.24, DARK);
+    bx(at(-0.1, 0.85, 0), 1.25, 0.3, 0.6, YEL); bx(at(0.75, 1.0, 0), 0.5, 0.2, 0.52, YEL2); bx(at(-0.55, 1.5, 0), 0.5, 0.38, 0.5, YEL2); bx(at(-0.03, 1.55, 0), 0.02, 0.26, 0.42, GLASS);
+  }
   // the blade, and what it carries
   const by = v.blade / k, q = v.load.v / v.cap, bw = (v.hw + 0.35) / k, fr = (v.hl + 0.35) / k;
-  bx(at(fr, by + v.bh / k / 2, 0), 0.07, v.bh / k / 2, bw, STEEL); for (const sd of [-1, 1]) bx(at(fr - 0.45, by + 0.3, sd * 0.95), 0.45, 0.06, 0.06, DARK);
+  if (M) drawPart(M.blade, at(fr, by, 0), f, u, s, k, v.bh / 0.9, (v.hw + 0.35) / 1.35); // stretched to the height and the width of this dozer's blade
+  else { bx(at(fr, by + v.bh / k / 2, 0), 0.07, v.bh / k / 2, bw, STEEL); for (const sd of [-1, 1]) bx(at(fr - 0.45, by + 0.3, sd * 0.95), 0.45, 0.06, 0.06, DARK); }
   if (q > 0.01) bx(at(fr + 0.1 + 0.3 * q, by + 0.05 + v.bh / k * 0.35 * q, 0), 0.1 + 0.3 * q, 0.05 + v.bh / k * 0.35 * q, bw - 0.08, v.load.r > v.load.v * 0.5 ? ROCKS[0] : DIRT);
-  if (S.up.ripper) { const d = v.rip ? -RIP_DEPTH[S.up.ripper] * 0.8 / k : 0.25; bx(at(-1.75, 0.6 + d / 2, 0), 0.07, 0.4, 0.06, DARK); bx(at(-1.6, 0.9, 0), 0.2, 0.08, 0.3, STEEL); }
+  if (S.up.ripper) {
+    const d = v.rip ? -RIP_DEPTH[S.up.ripper] * 0.8 / k : 0.25;
+    if (M) { drawPart(M.rmount, P, f, u, s, k); drawPart(M.shank, at(-1.75, 0.6 + d / 2, 0), f, u, s, k); } else { bx(at(-1.75, 0.6 + d / 2, 0), 0.07, 0.4, 0.06, DARK); bx(at(-1.6, 0.9, 0), 0.2, 0.08, 0.3, STEEL); }
+  }
 }
 function drawEx(v) {
   const F = exFrame(v), { P, f, u, s, hf, cf, cs, piv } = F, tip = add(F.tip, [rand(-1, 1), rand(-1, 1), rand(-1, 1)], 0.03 * (v.strain || 0)), k = v.s, at = (a, b, c, X = cf, Z = cs) => add(add(add(P, X, a * k), u, b * k), Z, c * k), bx = (c, X, Z, hx, hy, hz, col) => boxAt(c, X, u, Z, hx * k, hy * k, hz * k, col);
@@ -1358,7 +1476,6 @@ function render() {
   const dpr = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight;
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const yr = clamp(1 - S.t / SEASON_LEN, 0, 1), fall = clamp((yr - 0.55) / 0.25, 0, 1), snow = snowK(), sky = k => lerp(lerp([0.105, 0.137, 0.188][k], [0.16, 0.13, 0.15][k], fall), [0.21, 0.23, 0.27][k], snow);
-  gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(sky(0), sky(1), sky(2), 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   const v = PL.veh, at = v ? [v.x, v.y + 1, v.z] : [PL.x, PL.y + 1, PL.z];
   cam.yaw += (cam.yawT - cam.yaw) * 0.15; cam.t = add(cam.t, add(at, cam.t, -1), 0.08);
   foci[1] = [at[0], at[1] - 0.45, at[2]]; foci[0] = foci[1]; // the deck of the machine or the body of the miner, and the body of the bucket
@@ -1366,15 +1483,32 @@ function render() {
   if (v && v.kind === 'dozer') { const a = v.hl + 0.4; foci[0] = [v.x + Math.cos(v.yaw) * a, v.y + 0.4, v.z + Math.sin(v.yaw) * a]; }
   const B = camBasis(), ax = cam.zoom * W / H, z = cam.zoom, T = cam.t;
   const vp = new Float32Array([B.r[0] / ax, B.up[0] / z, B.fw[0] / FAR, 0, B.r[1] / ax, B.up[1] / z, B.fw[1] / FAR, 0, B.r[2] / ax, B.up[2] / z, B.fw[2] / FAR, 0, -dot(T, B.r) / ax, -dot(T, B.up) / z, -dot(T, B.fw) / FAR, 1]);
-  gl.useProgram(terProg); gl.bindVertexArray(terVao);
+  // everything that is not ground: boxes, the parts of models, loose dirt
+  nInst = 0; partQ.length = 0; drawWorld(); for (const m of VEHS) (m.kind === 'ex' ? drawEx : m.kind === 'truck' ? drawTruck : drawDozer)(m); if (!v) drawMiner();
+  for (let k = 0; k < balls.length; k++) { const b = balls[k], p = b.translation(), c = b.g > BV / YDV * 40 ? [0.95, 0.76, 0.25] : (b.rk ? ROCKS : DIRTS)[b.shade]; 
+    // Dirt does not spin in the physics. The picture turns each lump by how far it has come, so a moving lump tumbles and no two lie alike.
+    const a = b.n * 2.4 - (p.x + p.y * 0.5) / BALL_R / 2, t = b.n * 1.7 + (p.z + p.y * 0.5) / BALL_R / 2, ca = Math.cos(a), sa = Math.sin(a), ct = Math.cos(t), st = Math.sin(t);
+    const sx = BALL_R * (0.85 + 0.3 * (b.n * 0.618 % 1)), sy = BALL_R * (0.8 + 0.3 * (b.n * 0.382 % 1)), sz = BALL_R * (0.85 + 0.3 * (b.n * 0.755 % 1));
+    binst.set([ca * sx, sa * sx, 0, 0, -sa * ct * sy, ca * ct * sy, st * sy, 0, sa * st * sz, -ca * st * sz, ct * sz, 0, p.x, p.y, p.z, 1, c[0], c[1], c[2]], k * INST);
+  }
+  const things = () => { drawInst(cube, inst, nInst); drawParts(); drawInst(ball, binst, balls.length); };
+  // the sun's view of what is on the screen, stepped a whole texel at a time so shadows do not swim as the view moves
+  const sr = norm(cross(SUN, UPV)), su = cross(sr, SUN), sf = scale(SUN, -1), R = cam.zoom * Math.max(W / H, 1.8) * 1.15 + 4, ts = 2 * R / SMAP, cx = Math.round(dot(T, sr) / ts) * ts, cy = Math.round(dot(T, su) / ts) * ts;
+  const svp = new Float32Array([sr[0] / R, su[0] / R, sf[0] / 90, 0, sr[1] / R, su[1] / R, sf[1] / 90, 0, sr[2] / R, su[2] / R, sf[2] / 90, 0, -cx / R, -cy / R, -dot(T, sf) / 90, 1]);
+  gl.bindVertexArray(terVao);
   if (glDirty || glAll) { TER().forEach((a, k) => { if (glAll || k < 2 || k === 7) { gl.bindBuffer(gl.ARRAY_BUFFER, terBuf[k]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, a); } }); glDirty = glAll = false; gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, VZ, VX, gl.RED, gl.FLOAT, hgt); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shFB); gl.viewport(0, 0, SMAP, SMAP); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
+  gl.useProgram(shTer); gl.uniformMatrix4fv(U(shTer, 'uVP'), false, svp); gl.uniform1i(U(shTer, 'uVZ'), VZ); gl.uniform1f(U(shTer, 'uCS'), CS); gl.drawElements(gl.TRIANGLES, NX * NZ * 6, gl.UNSIGNED_INT, 0);
+  gl.useProgram(shIns); gl.uniformMatrix4fv(U(shIns, 'uVP'), false, svp); gl.uniform1f(U(shIns, 'uOut'), 0); things();
+  gl.disable(gl.POLYGON_OFFSET_FILL); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(sky(0), sky(1), sky(2), 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(terProg); gl.bindVertexArray(terVao); gl.uniformMatrix4fv(U(terProg, 'uSVP'), false, svp); gl.uniform1i(U(terProg, 'uShadow'), 1);
   gl.uniformMatrix4fv(U(terProg, 'uVP'), false, vp); gl.uniform1i(U(terProg, 'uVZ'), VZ); gl.uniform1i(U(terProg, 'uVX'), VX); gl.uniform1f(U(terProg, 'uCS'), CS); gl.uniform1f(U(terProg, 'uLock'), lockX()); gl.uniform1f(U(terProg, 'uFall'), fall); gl.uniform1f(U(terProg, 'uSnow'), snow);
   gl.uniform3fv(U(terProg, 'uFocus'), [...foci[0], ...foci[1]]); gl.uniform3fv(U(terProg, 'uToCam'), B.toCam); gl.uniform1f(U(terProg, 'uCut'), cam.cut ? 1 : 0); gl.uniform1f(U(terProg, 'uCutR'), CUT_R);
   gl.drawElements(gl.TRIANGLES, NX * NZ * 6, gl.UNSIGNED_INT, 0);
-  gl.useProgram(insProg); gl.uniformMatrix4fv(U(insProg, 'uVP'), false, vp);
-  nInst = 0; drawWorld(); for (const m of VEHS) (m.kind === 'ex' ? drawEx : m.kind === 'truck' ? drawTruck : drawDozer)(m); if (!v) drawMiner(); drawInst(cube, inst, nInst);
-  for (let k = 0; k < balls.length; k++) { const b = balls[k], p = b.translation(), c = b.g > BV / YDV * 40 ? [0.95, 0.76, 0.25] : (b.rk ? ROCKS : DIRTS)[b.shade]; binst.set([BALL_R, 0, 0, 0, 0, BALL_R, 0, 0, 0, 0, BALL_R, 0, p.x, p.y, p.z, 1, c[0], c[1], c[2]], k * INST); }
-  drawInst(ball, binst, balls.length);
+  gl.useProgram(insProg); gl.uniformMatrix4fv(U(insProg, 'uVP'), false, vp); gl.uniformMatrix4fv(U(insProg, 'uSVP'), false, svp); gl.uniform1i(U(insProg, 'uShadow'), 1); gl.uniform1f(U(insProg, 'uOut'), 0); things();
+  // ink outlines round the models: each part again, swollen about a pixel and a half, only its far faces kept
+  gl.enable(gl.CULL_FACE); gl.cullFace(OUTLINE_CULL); gl.uniform1f(U(insProg, 'uOut'), 1.5 * 2 * cam.zoom / H); drawParts(); gl.disable(gl.CULL_FACE);
   drawOverlay(dpr);
   if (--hudT < 0 && booted) { hudT = 8; updateHud(); if (QS.has('debug')) $('test').textContent = 'loose balls ' + balls.length + '   physics ' + stepMs.toFixed(1) + ' ms   lost ' + lost; }
 }
@@ -1403,7 +1537,7 @@ addEventListener('wheel', e => { if (S.mode === 'play') cam.zoom = clamp(cam.zoo
 function selfTest() {
   const out = [], ok = (c, m) => out.push((c ? 'ok    ' : 'FAIL  ') + m), run = n => { for (let i = 0; i < n; i++) { tick(); ticks++; peak = Math.max(peak, stepMs); } };
   const sum = a => { let s = 0; for (let i = 0; i < NV; i++) s += a[i]; return s; };
-  const loads = () => [PL.load, HOP, ...VEHS.map(v => v.load)], washed = () => balls.filter(b => { const p = b.translation(); return inWash(p.x, p.z); }).length;
+  const loads = () => [PL.load, HOP, ...VEHS.map(v => v.load)], washed = () => Math.round(washYd() * YD); // balls' worth of dirt at the foot of the cut
   const vol = () => sum(hgt) * CELL + balls.length * BV + loads().reduce((s, l) => s + l.v, 0) + G.creekV + tailAcc;
   const gold = () => sum(fgold) + balls.reduce((s, b) => s + b.g, 0) + loads().reduce((s, l) => s + l.g, 0) + G.creek + G.sold + S.gold - G.virgin; // all the gold out of the ground, less what was taken out of it: always zero
   const agree = () => { let m = 0; for (let k = 0; k < 600; k++) { const x = 1 + (Math.sin(k * 7.13) * 0.5 + 0.5) * (LX - 2), z = 1 + (Math.cos(k * 3.71) * 0.5 + 0.5) * (LZ - 2), t = hf.castRay(new R.Ray({ x, y: 50, z }, { x: 0, y: -1, z: 0 }), 100, true); m = Math.max(m, Math.abs(50 - t - groundAt(x, z))); } return m; };
@@ -1449,11 +1583,10 @@ function selfTest() {
   ok(v.load.v > 0.9 * v.cap, 'the bucket fills in topsoil: ' + (v.load.v / YDV).toFixed(1) + ' yd in 4 s');
   ok(v.load.g > 20, 'dug on the starter lens, the bucket holds gold: $' + v.load.g.toFixed(0));
   ok(Math.abs(vol() - v0) < 0.01 && Math.abs(gold()) < 0.01, 'volume and gold are kept through a dig: ' + (vol() - v0).toExponential(1) + ' m3, $' + gold().toExponential(1));
-  inp.C = heap; run(90); inp.dump = 1; run(200); inp.dump = 0;
-  ok(v.load.v === 0 && balls.length > 60, 'the dump pours balls: ' + balls.length);
-  run(500);
-  const far = balls.map(b => { const p = b.translation(); return Math.hypot(p.x - heap.x, p.z - heap.z); }).sort((a, b) => a - b)[(balls.length * 0.9) | 0], top = balls.reduce((m, b) => Math.max(m, b.translation().y), -9) - groundAt(heap.x, heap.z);
-  ok(far < 1.8 && top > 0.3, 'one bucket makes a heap: nine balls in ten within ' + far.toFixed(2) + ' m, ' + top.toFixed(2) + ' m high');
+  inp.C = heap; run(90); const flat = groundAt(heap.x, heap.z), f0 = sum(fill), poured = v.load.v; let most = 0; inp.dump = 1; for (let i = 0; i < 200; i++) { run(1); most = Math.max(most, balls.length); } inp.dump = 0;
+  ok(v.load.v === 0 && most > 20, 'the dump pours balls: ' + most + ' in the air at once');
+  run(120);
+  ok(balls.length === 0 && Math.abs((sum(fill) - f0) * CELL - poured) < 1e-3 && groundAt(heap.x, heap.z) - flat > 0.3, 'dirt that comes to rest is ground again: two seconds on, one bucket is a heap of fill ' + (groundAt(heap.x, heap.z) - flat).toFixed(2) + ' m high and no ball is left');
   for (let c = 0; c < 12; c++) { inp.C = dug; run(60); inp.dig = 1; run(200); inp.dig = 0; inp.C = heap; run(90); inp.dump = 1; run(120); inp.dump = 0; }
   run(400);
   ok(lost === 0, 'no ball got under the ground: ' + lost);
@@ -1561,7 +1694,7 @@ function frame(ts) {
 }
 R.init().then(() => {
   const st = QS.has('selftest'); if (st) S.seed = 12345;
-  genWorld(); initWorld(); initGL(); loadModel('excavator');
+  genWorld(); initWorld(); initGL(); ['excavator', 'dozer', 'truck', 'miner'].forEach(loadModel);
   PL.y = groundAt(PL.x, PL.z); cam.t = [PL.x, PL.y + 1, PL.z];
   for (let i = 0; i < 12; i++) $('det').appendChild(document.createElement('i'));
   if (st) { testing = true; boot(false); startSeason(); selfTest(); } else showTitle();
