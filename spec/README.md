@@ -2,6 +2,8 @@
 
 This folder describes the game as it is built today: every mechanic, concept and progression, in plain language. It says what the game does, not how the code does it. The original brief was the first README.md at the root of the project, and it is kept in the git history (commit 2ec345a). These specs record what that brief has become.
 
+The specs describe the 2D game. The isometric build in `iso/` follows them, except for the differences listed under "The isometric build" in the README.md at the root of the project.
+
 ## Files
 
 | File | Covers |

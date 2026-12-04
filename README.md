@@ -8,6 +8,8 @@ The ground is physical. Dug earth breaks into loose pieces that pile up, slump a
 
 Open `index.html` in a browser. The game has no build step and needs no server.
 
+The game also exists as a 3D isometric build. Open `iso/index.html`. See "The isometric build" below.
+
 The game saves in the browser at the start of every season. There is one save. A new claim replaces it.
 
 ## A season
@@ -87,6 +89,41 @@ The game uses the keyboard and the mouse. The arrow keys work in place of W, A, 
 
 The first season teaches the loop one step at a time on the coach line at the bottom of the screen.
 
+## The isometric build
+
+`iso/` holds the same game rebuilt in 3D. The view is isometric. The ground is a 120 m by 32 m field that you dig in every direction, and loose dirt is balls that roll, heap and pour. The seasons, the bank, the catalog, the prices and the goal are the same as in the 2D game.
+
+Open `iso/index.html`. It keeps its own save and its own best score, apart from the 2D game.
+
+The controls differ in these ways:
+
+| Input | On foot | In a machine |
+|---|---|---|
+| W A S D | Walk, relative to the view | W and S drive, A and D turn. A truck steers only while it rolls. |
+| Mouse | Aim | Excavator: the bucket goes to it |
+| Left mouse | Dig | Excavator: dig, or hammer with the breaker. Dozer: drop the blade to cut. Truck: tip the bed. |
+| Right mouse | Pour out what you carry | Excavator: dump. Dozer: raise the blade and spread the load. Truck: tip the bed. |
+| Q | Prospect the ground under you | Excavator: swap the bucket and the rock breaker. Dozer: ripper down or up. |
+| Z / X | Turn the view | Turn the view |
+| C | Cutaway on or off | Cutaway on or off |
+
+F, E, R, H, B, Esc and the mouse wheel work as in the 2D game. There is no jump.
+
+The excavator is drawn from `iso/models/excavator.glb`. The browser loads that file only from a web server. Opened as a file, the game draws the excavator from boxes instead. To rebuild the model, run `blender -b --python iso/models/excavator.py`.
+
+The cutaway makes the ground between the camera and the miner, or the bucket, transparent. It lets you see into a pit.
+
+The game differs from the 2D game in these ways:
+
+- Steps lead down to the floor of the cut. There is no ladder. Machines use a ramp on the far side.
+- A machine stops when its tracks reach a sheer edge. It does not drive over.
+- A level dozer blade cuts what stands above the tracks and carries it. The load goes over the edge of the cut, or spreads when you raise the blade.
+- The hopper holds dirt as a count, not as pieces. Tailings come out as ground under the sluice tail.
+- The sluice puts its gold straight in the poke. There is no concentrate to pan out and no Shaker Table.
+- The Seismic Survey marks the ground with the depth of the pay in feet. A larger mark is richer pay.
+- In the fall the grass turns. Snow falls in the last 75 seconds of a season.
+- Loose dirt left out at freeze-up packs down into ground. It is not lost.
+
 ## Files
 
 | Path | What it holds |
@@ -95,9 +132,15 @@ The first season teaches the loop one step at a time on the coach line at the bo
 | `game.js` | The whole game |
 | `vendor/rapier.js` | The Rapier 2D physics engine. Its licence, Apache 2.0, is in `vendor/RAPIER-LICENSE`. |
 | `spec/` | The design of the game in plain language. Start at `spec/README.md`. |
+| `iso/index.html`, `iso/game.js` | The isometric build: its page and the whole game |
+| `iso/models/` | Machine models as glTF files. `excavator.glb` is the excavator; `excavator.py` builds it in Blender. |
+| `iso/spike.js` | The first 3D experiment: earth and one excavator. No page loads it now. |
+| `vendor/rapier3d.js` | The Rapier 3D physics engine, for the isometric build. Same licence. |
 
 ## Self-check
 
 Open `index.html?selftest`. The game runs its checks and puts the result in the page title and the console: `SELFTEST PASS`, or `SELFTEST FAIL` with the reasons.
 
-To change how fine the loose dirt is, add `?grain=` and a number from 1 to 4 to the address. A higher number gives smaller pieces. The default is 2.
+The isometric build has its own: open `iso/index.html?selftest`. It lists every check on the page.
+
+In the 2D game, to change how fine the loose dirt is, add `?grain=` and a number from 1 to 4 to the address. A higher number gives smaller pieces. The default is 2.
