@@ -421,7 +421,23 @@ function pose(x, z, yaw, hl = 1.5, hw = 0.9) {
   return { hang: h1 || h2, y: (fl + fr + bl + br) / 4, pitch: Math.atan2((fl + fr - bl - br) / 2, 1.86 * hl), roll: Math.atan2((fr + br - fl - bl) / 2, 2 * hw) };
 }
 const tilt = p => p.hang ? 9 : Math.max(Math.abs(p.pitch), Math.abs(p.roll)); // hanging over an edge counts as too steep
+// Heavy machines level the ground they cross, a little: a point that stands above its four neighbours gives some of itself to the lower of them, so bumps spread outwards
+// from their tops. Loose dirt and topsoil move; harder ground, a smooth slope and the rim of a pit do not. A dozer does the most of it, under its blade as well.
+const LEVEL = { dozer: 0.1, ex: 0.012, truck: 0.008 }; // the share of a bump that goes each tick it is under the machine
+function levelUnder(v) {
+  const doz = v.kind === 'dozer', lx = lockX(), K = LEVEL[v.kind] || 0.02;
+  under(v, -v.hl, v.hl + (doz ? 0.65 : 0), v.hw + (doz ? 0.35 : 0.1), (i, ix, iz) => {
+    if (ix < 1 || iz < 1 || ix >= NX || iz >= NZ || ix * CS >= lx || inHop(ix * CS, iz * CS)) return;
+    const h = hgt[i], n0 = hgt[i - VZ], n1 = hgt[i + VZ], n2 = hgt[i - 1], n3 = hgt[i + 1], ex = h - (n0 + n1 + n2 + n3) / 4;
+    if (ex < 0.01 || h - Math.min(n0, n1, n2, n3) > 0.5) return; // no bump here, or the edge of a drop
+    const soil = typeAt(i, depthOf(i) + 1e-3) === T_SOIL ? Math.max(0, Math.min(base[i] - rock[i], 0.5 - depthOf(i))) : 0, amt = Math.min(ex * K, 0.02, fill[i] + soil); if (amt < 1e-4) return;
+    const hf = Math.min(amt, fill[i]), [vol, g, r] = takeTop(i, hf, amt - hf), d0 = Math.max(0, h - n0), d1 = Math.max(0, h - n1), d2 = Math.max(0, h - n2), d3 = Math.max(0, h - n3), ds = d0 + d1 + d2 + d3;
+    const give = (jx, jz, d) => { if (d > 0) lay(jx, jz, vol / CELL * d / ds, g * d / ds, r / CELL * d / ds); };
+    give(ix - 1, iz, d0); give(ix + 1, iz, d1); give(ix, iz - 1, d2); give(ix, iz + 1, d3); touch(ix, iz);
+  });
+}
 function packUnder(v) { // tracks press loose dirt into the ground
+  levelUnder(v);
   const c = Math.cos(v.yaw), s = Math.sin(v.yaw);
   for (let k = balls.length - 1; k >= 0; k--) { const p = balls[k].translation(), dx = p.x - v.x, dz = p.z - v.z; if (Math.abs(dx * c + dz * s) < v.hl + 0.25 && Math.abs(dz * c - dx * s) < v.hw + 0.35 && p.y < v.y + 0.7) packBall(k); }
 }
@@ -578,7 +594,7 @@ function nearVeh() { let best = null, bd = 2.2; for (const v of VEHS) { const d 
 function enterVeh(v) {
   PL.veh = v; PL.stride = 0;
   if (v.kind === 'truck') tipOnce('truck', '<b>Dump truck.</b> <kbd>W</kbd>/<kbd>S</kbd> drive, <kbd>A</kbd>/<kbd>D</kbd> steer. Back its tail over the hopper of the sluice and hold <b>click</b> to tip the bed. <kbd>E</kbd> gets out, <kbd>R</kbd> recovers it to firm ground.');
-  if (v.kind === 'dozer') tipOnce('dozer', '<b>Dozer.</b> The blade rides level: it cuts what stands above the tracks and carries it. Hold <b>left click</b> to drop it and dig, <b>right click</b> to raise it and spread the load. Push pay up to the hopper of the sluice: with the blade over it, the load goes in. <kbd>E</kbd> gets out.');
+  if (v.kind === 'dozer') tipOnce('dozer', '<b>Dozer.</b> The blade rides level: it cuts what stands above the tracks and carries it. Hold <b>left click</b> to drop it and dig, <b>right click</b> to raise it and spread the load, going forward or backing away. Push pay up to the hopper of the sluice: with the blade over it, the load goes in. <kbd>E</kbd> gets out.');
   if (v.kind === 'ex') tipOnce('ex', '<b>Excavator.</b> The arm follows your mouse. Hold <kbd>left</kbd> to dig, <kbd>right</kbd> to dump. <kbd>W</kbd>/<kbd>S</kbd> track, <kbd>A</kbd>/<kbd>D</kbd> turn, <kbd>E</kbd> gets out.');
 }
 function exitVeh() { // the miner steps down beside the machine
@@ -739,7 +755,7 @@ function under(v, a0, a1, hb, fn) {
 }
 
 // ---------- bulldozer. The blade rides ahead of the tracks. Level, it cuts what stands above the plane of the tracks and carries it.
-// Left mouse drops it CUT below that plane, to dig. Right mouse raises it, and the load runs out under it: it spreads, and fills the hollows.
+// Left mouse drops it CUT below that plane, to dig. Right mouse raises it, and the load runs out under it, forward or backing: it spreads, and fills the hollows.
 // Over an edge the load falls, and over the hopper of the sluice it goes in. push: yards of topsoil it can cut a second.
 const DOZ = [{ cap: 10, push: 4, bh: 0.9, s: 1, spd: 3.2 }, { cap: 18, push: 7, bh: 1.15, s: 1.25, spd: 3.4 }, { cap: 30, push: 12, bh: 1.45, s: 1.55, spd: 3.6 }], CUT = 0.3, RAISE = 0.25;
 const RIP_DEPTH = [0, 0.6, 0.95], RIP_FORCE = [0, 3, 6]; // how deep the shank reaches, and its pull as a multiple of the dozer's push
@@ -754,8 +770,8 @@ function tickDozer(v, driven) {
   if (driven && v.load.v > 0 && HOP.v < HOP_FULL * YDV && inHop(v.x + Math.cos(v.yaw) * (v.hl + 0.4), v.z + Math.sin(v.yaw) * (v.hl + 0.4))) { // with the blade over the hopper the load goes into it
     const vol = Math.min(v.load.v, 8 * YDV * DT, HOP_FULL * YDV - HOP.v), f = vol / v.load.v, g = v.load.g * f, r = v.load.r * f; v.load.v -= vol; v.load.g -= g; v.load.r -= r; HOP.v += vol; HOP.g += g; HOP.r += r; if (v.load.v < 1e-9) v.load.v = v.load.g = v.load.r = 0;
   }
-  if (!driven || !v.fwd) return;
-  const moving = v.moved > 0.01, tp = Math.tan(v.pitch), tr = Math.tan(v.roll), a0 = v.hl + 0.05, a1 = v.hl + 0.65, hb = v.hw + 0.35, edgeY = (a, b) => v.y + tp * a + tr * b + v.blade;
+  if (!driven) return;
+  const fwd = v.fwd, moving = v.moved > 0.01, tp = Math.tan(v.pitch), tr = Math.tan(v.roll), a0 = v.hl + 0.05, a1 = v.hl + 0.65, hb = v.hw + 0.35, edgeY = (a, b) => v.y + tp * a + tr * b + v.blade;
   // cut what stands above the edge of the blade, as far as the push and the room on the blade allow
   // An edge: a sheer step down in the ground under the nose of the machine, as at the wall of a pit. A bank of loose dirt is not one, it slopes.
   const cells = [], lows = []; let need = 0, want = 0, off = false, drop = false, tough = 0, step = false;
@@ -763,7 +779,7 @@ function tickDozer(v, driven) {
   under(v, a0, a1, hb, (i, ix, iz, a, b) => {
     const e = Math.min(hgt[i] - edgeY(a, b), v.bh);
     if (step && e < -0.6) drop = true; else if (e < -0.03 && v.blade > 0.1) lows.push(ix, iz, Math.min(-e, 0.06));
-    if (e <= 0.01 || !moving) return;
+    if (e <= 0.01 || !moving) return; // it cuts only as it goes forward
     if (ix * CS >= lockX() ) { off = true; return; }
     const wf = Math.min(e, fill[i]), wv = Math.min(e - wf, base[i] - rock[i]); if (wf + wv <= 1e-6) return;
     cells.push(i, ix, iz, wf, wv); want += (wf + wv) * CELL;
@@ -772,17 +788,17 @@ function tickDozer(v, driven) {
   });
   if (off) offClaim();
   // loose dirt ahead of the blade joins the load, but not what has just gone over an edge
-  if (!drop) for (let k = balls.length - 1, c = Math.cos(v.yaw), s = Math.sin(v.yaw); k >= 0 && v.load.v + BV <= v.cap + 1e-9; k--) { const p = balls[k].translation(), dx = p.x - v.x, dz = p.z - v.z, a = dx * c + dz * s, b = dz * c - dx * s; if (a > a0 - 0.2 && a < a1 + 0.5 && Math.abs(b) < hb && Math.abs(p.y - edgeY(a, b) - v.bh / 2) < v.bh / 2 + 0.3) takeBall(v.load, k); }
+  if (!drop && fwd) for (let k = balls.length - 1, c = Math.cos(v.yaw), s = Math.sin(v.yaw); k >= 0 && v.load.v + BV <= v.cap + 1e-9; k--) { const p = balls[k].translation(), dx = p.x - v.x, dz = p.z - v.z, a = dx * c + dz * s, b = dz * c - dx * s; if (a > a0 - 0.2 && a < a1 + 0.5 && Math.abs(b) < hb && Math.abs(p.y - edgeY(a, b) - v.bh / 2) < v.bh / 2 + 0.3) takeBall(v.load, k); }
   const kw = need > 0 ? Math.min(1, v.push * DT / need) : 1, k = Math.min(kw, want > 0 ? (v.cap - v.load.v) / want : 1);
   if (k > 0) for (let c = 0; c < cells.length; c += 5) { const [vol, g, r] = takeTop(cells[c], cells[c + 3] * k, cells[c + 4] * k); v.load.v += vol; v.load.g += g; v.load.r += r; S.stats.dug += vol / YDV; touch(cells[c + 1], cells[c + 2]); }
   if (want > 0 && v.load.v >= v.cap - 1e-6) tipOnce('dozfull', '<b>Blade is full.</b> It cuts no more until you unload: raise the blade with <b>right click</b> to spread the load, or push it up to the hopper of the sluice.');
   else if (tough === Infinity) { v.strain = 1; tipOnce('dozrock', 'The blade will not cut that. Raise it with <b>right click</b>.'); }
   else if (kw < 0.3 && tough >= 7) { v.strain = 1; sfx('groan', 0, 180); tipOnce('doztough', 'The blade skates on hard ground. Take a thinner cut with the blade level, or loosen it first with a <b>Ripper</b>.'); }
   if (v.load.v < v.cap - 1e-6) v.gear *= clamp(kw, 0.12, 1); // hard ground holds the dozer back; a full blade cuts nothing and rides over it
-  // raised, the blade lets its load out to fill what lies below its edge; over a drop the load falls
+  // Raised, the blade lets its load out to fill what lies below its edge, going forward, standing or backing away: backing lays the load out in a layer. Over a drop the load falls.
   for (let c = 0; c < lows.length && v.load.v > 1e-9; c += 3) { const vol = Math.min(lows[c + 2] * CELL, v.load.v), f = vol / v.load.v, g = v.load.g * f, r = v.load.r * f; v.load.v -= vol; v.load.g -= g; v.load.r -= r; lay(lows[c], lows[c + 1], vol / CELL, g, r / CELL); }
   if (v.load.v < 1e-9) v.load.v = v.load.g = v.load.r = 0;
-  if (drop && v.load.v > 0) { const c = Math.cos(v.yaw), s = Math.sin(v.yaw), a = v.hl + 0.5; pour(v.load, 4, v.x + c * a, edgeY(a, 0) + 0.3, v.z + s * a, -s, c, Math.floor(2 * hb / 0.27), -1, c * 0.4, s * 0.4); }
+  if (drop && v.load.v > 0 && (fwd || v.blade > 0.1)) { const c = Math.cos(v.yaw), s = Math.sin(v.yaw), a = v.hl + 0.5; pour(v.load, 4, v.x + c * a, edgeY(a, 0) + 0.3, v.z + s * a, -s, c, Math.floor(2 * hb / 0.27), -1, c * 0.4, s * 0.4); }
   // the ripper trails behind and loosens hard ground in place
   if (v.rip && S.up.ripper && moving) {
     const cols = []; let rneed = 0; LOOSE.stop = 0;
@@ -926,7 +942,7 @@ const CAT = [
     { n: 'Rock Truck', c: 6500, d: '70 yards a trip and more speed.' }] },
   { k: 'dozer', name: 'Dozing', tiers: [
     { n: 'None', d: 'No blade on the claim.' },
-    { n: 'Dozer', c: 3400, d: 'Level, the blade cuts what stands above the tracks and carries it, 10 yards at a time. Left click drops it to dig, right click raises it to spread the load and fill hollows. Shoves pay straight into the hopper, pushes tailings out from under the sluice, and throws up a dam or a road in a day. Best on short pushes.' },
+    { n: 'Dozer', c: 3400, d: 'Level, the blade cuts what stands above the tracks and carries it, 10 yards at a time. Left click drops it to dig, right click raises it to spread the load and fill hollows, going forward or backing away. Its weight smooths rough ground as it crosses it. Shoves pay straight into the hopper, pushes tailings out from under the sluice, and throws up a dam or a road in a day. Best on short pushes.' },
     { n: 'Big Dozer', c: 8000, d: '18-yard blade and nearly twice the push.' },
     { n: 'Mine Dozer', c: 16000, d: '30-yard blade. Strips a claim in an afternoon.' }] },
   { k: 'ripper', name: 'Ripping', req: 'dozer', reqMsg: 'Needs a dozer first.', tiers: [
@@ -1204,7 +1220,7 @@ function coachText() {
   if (S.up.sluice && SITE && !SITE.wet && HOP.v > 0) return '<b>The sluice has no water.</b> ' + SITE.why + ' Bring water to it by ditch or dam, or press <kbd>T</kbd> and set it down where there is some.';
   if (v && v.kind === 'ex' && S.time - v.wetT < 3) return '<b>Digging under water</b>: the bucket comes up half full' + (v.load.v >= v.cap * 0.5 - 1e-6 ? ', and it holds all it will. <b>Right click</b> dumps it.' : '.') + (S.up.pump ? ' Get out and press <kbd>P</kbd> to set the pump at the hole.' : ' A <b>Pump</b> empties the hole, or a ditch or a dam turns the water away.');
   if (v && v.kind === 'ex' && v.load.v >= v.cap - 1e-6) return '<b>Bucket full.</b> Swing it over ' + (S.up.haul >= 2 ? 'the truck bed or ' : '') + (S.up.sluice ? 'the hopper' : 'a heap near the water') + ' and hold <b>right click</b> to dump.';
-  if (v && v.kind === 'dozer') return 'The blade cuts and carries as you drive · hold <b>left click</b> to dig, <b>right click</b> to raise and spread · <kbd>W</kbd> <kbd>S</kbd> drive · <kbd>A</kbd> <kbd>D</kbd> turn' + (S.up.ripper ? ' · <kbd>Q</kbd> ripper ' + (v.rip ? 'up' : 'down') : '') + ' · <kbd>E</kbd> get out';
+  if (v && v.kind === 'dozer') return 'The blade cuts and carries as you drive · hold <b>left click</b> to dig, <b>right click</b> to raise and spread, forward or backing · <kbd>W</kbd> <kbd>S</kbd> drive · <kbd>A</kbd> <kbd>D</kbd> turn' + (S.up.ripper ? ' · <kbd>Q</kbd> ripper ' + (v.rip ? 'up' : 'down') : '') + ' · <kbd>E</kbd> get out';
   if (v && v.kind === 'truck') return '<kbd>W</kbd> <kbd>S</kbd> drive · <kbd>A</kbd> <kbd>D</kbd> steer · back up to the hopper and hold <b>click</b> to tip the bed · <kbd>E</kbd> get out · <kbd>R</kbd> recover to firm ground';
   if (v) return 'The arm follows your <b>mouse</b> · hold <b>left click</b> to dig, <b>right click</b> to dump · <kbd>W</kbd> <kbd>S</kbd> track · <kbd>A</kbd> <kbd>D</kbd> turn · <kbd>E</kbd> get out · <kbd>R</kbd> recover to firm ground' + (S.up.breaker ? ' · <kbd>Q</kbd> swaps bucket and breaker' : '');
   if (S.time - PL.flood < 4) return '<b>That ground is under water</b>, and a shovel cannot dig what it cannot see. Let the water out with a ditch to lower ground' + (S.up.pump ? ', or press <kbd>P</kbd> and set the pump at it.' : ', or buy a <b>Pump</b>.');
@@ -1890,6 +1906,19 @@ function selfTest() {
     ok(l0 > 0 && dz.load.v === 0 && Math.abs(HOP.v + S.tail * YDV - in0 - l0) < 1e-6 && Math.abs(vol() - v0) < 0.02 && Math.abs(gold() - made) < 0.05, 'with its blade over the hopper the dozer lets its load go into it: ' + (l0 / YDV).toFixed(1) + ' yd');
     park(dz, SL.x - c * 9, SL.z - s * 9, SL.yaw); inp.w = 1; run(400); inp.w = 0; const a = (dz.x - SL.x) * c + (dz.z - SL.z) * s;
     ok(Math.abs(-a - (HOP_R + dz.hl - 1.2)) < 0.1 && inHop(dz.x + c * (dz.hl + 0.4), dz.z + s * (dz.hl + 0.4)), 'driven at the hopper, the dozer stops with its blade over it and its tracks short of it: ' + (-a - HOP_R).toFixed(1) + ' m from its wall');
+    { // the blade lets its load out standing and backing; machines level what they cross
+      const give = yd => { dz.load.v = yd * YDV; dz.load.g = yd; dz.load.r = 0; v0 += yd * YDV; made += yd; }, laid = () => { let s = 0; for (let ix = 20; ix <= 80; ix++) for (let iz = 92; iz <= 116; iz++) s += fill[vi(ix, iz)]; return s * CELL / YDV; };
+      park(dz, 14, 26, 0); dz.blade = 0; give(6); inp.dump = 1; run(60); const still = 6 - dz.load.v / YDV, x0 = dz.x; inp.s = 1; run(150); inp.s = inp.dump = 0; while (queue.length) slump();
+      ok(still > 0.5 && still < 5 && x0 === 14 && dz.load.v === 0 && dz.x < 11 && Math.abs(laid() - 6) < 0.01 && Math.abs(vol() - v0) < 0.02 && Math.abs(gold() - made) < 0.05, 'a raised blade lets its load out where the dozer stands, ' + still.toFixed(1) + ' yd of 6, and backing away lays out the rest: the dozer ' + (x0 - dz.x).toFixed(1) + ' m back, ' + laid().toFixed(1) + ' yd on the ground');
+      const z0 = 21.5, patch = () => { for (let ix = 40; ix <= 72; ix++) for (let iz = 82; iz <= 90; iz++) { const i = vi(ix, iz); if (fill[i] > 0) { G.creekV += takeTop(i, fill[i], 0)[0]; touch(ix, iz); } if ((ix + iz) % 4 === 0) lay(ix, iz, 0.12, 0.01, 0); } while (queue.length) slump(); }; // little heaps of dirt, a metre apart, on the bench
+      const rough = () => { let s = 0; for (let ix = 44; ix <= 68; ix++) for (let iz = 84; iz <= 88; iz++) { const i = vi(ix, iz); s += Math.abs(hgt[i] - (hgt[i - VZ] + hgt[i + VZ] + hgt[i - 1] + hgt[i + 1]) / 4); } return s; };
+      const pass = m => { patch(); made = gold(); v0 = vol(); const r0 = rough(); park(m, 7, z0, 0); PL.veh = m; if (m.blade !== undefined) m.blade = RAISE; inp.w = 1; inp.dump = m === dz ? 1 : 0; let n = 0; while (m.x < 20 && n++ < 900) run(1); inp.w = inp.dump = 0; return rough() / r0; };
+      dz.load.v = dz.load.g = 0; const kt = pass(tr), okT = Math.abs(vol() - v0) < 0.02 && Math.abs(gold() - made) < 0.05, kd = pass(dz), okD = Math.abs(vol() - v0) < 0.02 && Math.abs(gold() - made) < 0.05;
+      ok(kt < 0.85 && kt > 0.4 && kd < kt * 0.6 && okT && okD, 'machines level the ground they cross: one pass of the truck leaves ' + (kt * 100).toFixed(0) + '% of the bumps, one of the dozer with its blade up ' + (kd * 100).toFixed(0) + '%, and no dirt or gold is lost');
+      patch(); for (let ix = 40; ix <= 72; ix++) for (let iz = 82; iz <= 90; iz++) { const i = vi(ix, iz); if (fill[i] > 0) { G.creekV += takeTop(i, fill[i], 0)[0]; G.creek += 0; touch(ix, iz); } } while (queue.length) slump();
+      let worst = 0; const h0 = hgt.slice(); park(tr, 7, 26.5, 0); PL.veh = tr; inp.w = 1; run(300); inp.w = 0; for (let ix = 20; ix <= 100; ix++) for (let iz = 100; iz <= 112; iz++) if (fill[vi(ix, iz)] === 0) worst = Math.max(worst, Math.abs(hgt[vi(ix, iz)] - h0[vi(ix, iz)]));
+      ok(tr.x > 15 && worst < 0.01, 'and smooth ground is left as it lies: the truck drove ' + (tr.x - 7).toFixed(0) + ' m over the bench and moved it ' + (worst * 1000).toFixed(1) + ' mm at the most');
+      PL.veh = dz; made = gold(); v0 = vol(); }
     dz.load.v = dz.cap; dz.load.g = dz.load.r = 0; } // a full blade again, as the checks of the ripper expect: it rides over the ground and cuts none
   S.up.haul = S.up.sluice = 0; applyUpgrades(); // the plant is gone again, the dozer stays for the ripper
   // a shovel will not cut hardpan, a pick will. (Bare hardpan made by hand: the books are not checked after this.)

@@ -136,7 +136,8 @@ The creek comes in at the east end and runs off at the west end. Water runs down
 
 - There is no cut, no tub and no tailings yard. The sluice stands on the ground where you set it.
 - A machine stops when its tracks reach a sheer edge. It does not drive over. It also stops at the hopper, with its tail or its blade over it.
-- A level dozer blade cuts what stands above the tracks and carries it. The load goes into the hopper when the blade is over it, falls over a sheer edge, or spreads when you raise the blade.
+- A level dozer blade cuts what stands above the tracks and carries it. The load goes into the hopper when the blade is over it, falls over a sheer edge, or spreads when you raise the blade. A raised blade lets the load out when the dozer goes forward, stands or backs away. Backing away lays the load out in a layer.
+- Heavy machines level the ground they cross, a little. A bump gives dirt to the lower ground round it. The dozer levels the most. Smooth slopes and the rims of pits stay as they are.
 - The hopper holds dirt as a count, not as pieces. Tailings come out as ground under the sluice tail. When the heap reaches the tail, the plant washes only as fast as the water cuts the heap away.
 - The sluice puts its gold straight in the poke. There is no concentrate to pan out and no Shaker Table.
 - The Seismic Survey marks the ground with the depth of the pay in feet. A larger mark is richer pay.
