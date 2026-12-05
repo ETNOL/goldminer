@@ -91,7 +91,7 @@ The first season teaches the loop one step at a time on the coach line at the bo
 
 ## The isometric build
 
-`iso/` holds the same game rebuilt in 3D. The view is isometric. The ground is a 120 m by 32 m field that you dig in every direction, and loose dirt is lumps that fall, slide and pour. A lump that comes to rest becomes ground again. The seasons, the bank, the catalog, the prices and the goal are the same as in the 2D game.
+`iso/` holds the same game rebuilt in 3D. The view is isometric. The claim is a valley 120 m long and 32 m wide, with a creek that runs down it over three falls. You can dig all of it, the bed of the creek included. Loose dirt is lumps that fall, slide and pour. A lump that comes to rest becomes ground again. The seasons, the bank, the prices and the goal are the same as in the 2D game.
 
 Open `iso/index.html`. It keeps its own save and its own best score, apart from the 2D game.
 
@@ -104,10 +104,16 @@ The controls differ in these ways:
 | Left mouse | Dig | Excavator: dig, or hammer with the breaker. Dozer: drop the blade to cut. Truck: tip the bed. |
 | Right mouse | Pour out what you carry | Excavator: dump. Dozer: raise the blade and spread the load. Truck: tip the bed. |
 | Q | Prospect the ground under you | Excavator: swap the bucket and the rock breaker. Dozer: ripper down or up. |
+| E | Pan what you carry, at any water. Get into a machine. | Get out |
+| H | With empty hands: hop between the sluice and the diggings | |
+| T | Move the sluice | |
+| P | Move the pump | |
 | Z / X | Turn the view | Turn the view |
 | C | Cutaway on or off | Cutaway on or off |
 
-F, E, R, H, B, Esc and the mouse wheel work as in the 2D game. There is no jump.
+F, R, B, Esc and the mouse wheel work as in the 2D game. There is no jump.
+
+T and P let you set the sluice or the pump down again. It follows the cursor. The mouse wheel turns it, a left click sets it down and a right click leaves it where it was. The game shows in red why a place will not do.
 
 Water and gravel run down the sluice over its riffles while the plant washes, and flakes of gold gather behind the riffles as the poke fills. The ground has a drawn pattern for each kind: grass, topsoil, gravel, clay, bedrock, frozen muck and quartz. The sun stands low in the west. The ground, the machines and the loose dirt cast shadows, pits and the feet of banks are darker, and the models have an ink outline.
 
@@ -115,12 +121,23 @@ The machines and the miner are drawn from the glTF models in `iso/models/`. The 
 
 The cutaway makes the ground between the camera and the miner, or the bucket, transparent. It lets you see into a pit.
 
-The game differs from the 2D game in these ways:
+### Water
 
-- Steps lead down to the floor of the cut. There is no ladder. Machines use a ramp on the far side.
-- A machine stops when its tracks reach a sheer edge. It does not drive over.
-- A level dozer blade cuts what stands above the tracks and carries it. The load goes over the edge of the cut, or spreads when you raise the blade.
-- The hopper holds dirt as a count, not as pieces. Tailings come out as ground under the sluice tail.
+The creek comes in at the east end and runs off at the west end. Water runs downhill, fills hollows and stands level in them. You can dig a ditch to lead it away, or dam it.
+
+- A sluice box runs on the fall of the creek. Its head must stand at the water, and the ground under its tail must lie 0.7 m below that water. The falls give that drop. The game sets the box up at the first falls when you buy it. You can also dig the ground out under the tail.
+- A wash plant has its own pump. It takes water from as far as 8 m away, so a pond or a flooded pit can run it. Its stacker drops the tailings from high up.
+- The pump can also lift creek water to a basin that you dig on the bench. A sluice box set at the basin runs there, with its tail out over the bank.
+- Running water carries off loose dirt, and the gold in it. The game shows the dollars that wash away. A creek clears some of the tailings from under a sluice, but not as fast as a sluice makes them. A dam of dirt holds until water goes over it. A dam of rubble stands.
+- The ground holds water up to a level a little below the bed of the creek. A hole deeper than that fills through its floor. A shovel does not dig under more than 0.3 m of water, and an excavator brings up half a bucket. Over the winter the water comes up to its level in every hole. Let the water out with a ditch to lower ground, or buy the Trash Pump for $1,200. The pump empties the hole through a hose 10 m long.
+- Water over soil or loose dirt is mud. Mud slows the miner and tracked machines, and slows trucks most. Deep water slows everything. Gravel, hardpan and rock stay firm under water, so machines can ford the creek on its bed.
+
+### Other differences from the 2D game
+
+- There is no cut, no tub and no tailings yard. The sluice stands on the ground where you set it.
+- A machine stops when its tracks reach a sheer edge. It does not drive over. It also stops at the hopper, with its tail or its blade over it.
+- A level dozer blade cuts what stands above the tracks and carries it. The load goes into the hopper when the blade is over it, falls over a sheer edge, or spreads when you raise the blade.
+- The hopper holds dirt as a count, not as pieces. Tailings come out as ground under the sluice tail. When the heap reaches the tail, the plant washes only as fast as the water cuts the heap away.
 - The sluice puts its gold straight in the poke. There is no concentrate to pan out and no Shaker Table.
 - The Seismic Survey marks the ground with the depth of the pay in feet. A larger mark is richer pay.
 - In the fall the grass turns. Snow falls in the last 75 seconds of a season.
