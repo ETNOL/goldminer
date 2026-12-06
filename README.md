@@ -91,7 +91,7 @@ The first season teaches the loop one step at a time on the coach line at the bo
 
 ## The isometric build
 
-`iso/` holds the same game rebuilt in 3D. The view is isometric. The claim is a valley 120 m long and 32 m wide, with a creek that runs down it over three falls. You can dig all of it, the bed of the creek included. Loose dirt is lumps that fall, slide and pour. A lump that comes to rest becomes ground again. The seasons, the bank, the prices and the goal are the same as in the 2D game.
+`iso/` holds the same game rebuilt in 3D. The view is isometric. The claim is a valley 120 m long and 64 m wide, with a creek that runs down the middle of it over three falls. You can dig all of it, the bed of the creek included. Loose dirt is lumps that fall, slide and pour. A lump that comes to rest becomes ground again. The seasons, the bank, the prices and the goal are the same as in the 2D game.
 
 Open `iso/index.html`. It keeps its own save and its own best score, apart from the 2D game.
 
@@ -130,11 +130,25 @@ The catalog sells everything from the first day, in any order. It does not make 
 - The catalog buys a machine back at half its price. The load of that machine stays on the ground.
 - A bigger model costs more than its size alone would ask. To work up to it through the smaller models, and sell each one back, costs about half of each smaller model more than to save up and buy it first.
 - Gear: the prospecting tools, the bucket, the breakout force, the rock breaker, the ripper and the sluice each have steps. Buy any step above the one you own. If you pass over steps, the price counts them.
-- Tracts are the exception. Lease them in their order along the valley.
+- Ground is sold by the parcel, not by steps. See the next section.
 - A bucket, a breakout force or a rock breaker fits every excavator on the claim. A ripper fits every dozer.
 - There is no Pick & Spade and no Wheelbarrow. By hand you have a shovel and two buckets.
 - The first machine is the Mini Excavator. It has a boom and a bucket, and a small blade ahead of its tracks. Hold F to lower the blade. Going forward, it cuts what stands above the tracks and carries 3 yards. Release F and the blade lays the load out. Push the load up to the hopper and it goes in.
 - The worth of the outfit counts half of all that you paid into the catalog.
+
+### The ground and its parcels
+
+The valley is 120 m long and 64 m wide, with the creek down the middle of it and ground to dig on both banks. You start with the Discovery Tract, which holds the camp, the first falls and the starter pay. The catalog sells the rest by the parcel.
+
+- Nothing is cut up ahead of time. Parcels are surveyed along the lines of your ground, on all four sides. When you buy one, more are surveyed beyond it. An offer that stands does not change.
+- Buy in any direction: up the valley, down the creek, across to the south bank or back onto the north bench.
+- Parcels differ in size, from a 16 m² fraction to about 670 m².
+- The valley has six kinds of ground, in zones that every claim lays differently. Bench ground has shallow, wide pay. Deep channel has its pay on bedrock. Pocket ground has small, rich pockets. Lean ground is cheap and holds little. Frozen bench is frozen muck over wide pay, for a dozer with a ripper. Reef ground has quartz reefs, for a rock breaker. Every claim has two zones of frozen bench and two of reef ground.
+- A parcel can lie across two or three kinds of ground. The catalog gives the share of each, and says if the creek runs through the parcel.
+- The asking price goes by the size, the kinds of ground and the creek. It does not tell you what the parcel holds. Walk out and prospect it first. You can pan and drill ground you do not hold. You cannot dig it, and the sluice and the pump do not go on it.
+- Stakes stand on the lines of your ground. Short pegs mark the corners of the parcels for sale. Ground that is not yours is drawn grey, and less grey where it is for sale. The catalog has a map.
+- Half of what you pay for ground counts in the worth of the outfit, the same as equipment.
+- A save from before the parcels does not load. The valley is laid out differently now.
 
 ### Water
 
