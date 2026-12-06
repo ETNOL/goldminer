@@ -132,6 +132,23 @@ The creek comes in at the east end and runs off at the west end. Water runs down
 - The ground holds water up to a level a little below the bed of the creek. A hole deeper than that fills through its floor. A shovel does not dig under more than 0.3 m of water, and an excavator brings up half a bucket. Over the winter the water comes up to its level in every hole. Let the water out with a ditch to lower ground, or buy the Trash Pump for $1,200. The pump empties the hole through a hose 10 m long.
 - Water over soil or loose dirt is mud. Mud slows the miner and tracked machines, and slows trucks most. Deep water slows everything. Gravel, hardpan and rock stay firm under water, so machines can ford the creek on its bed.
 
+### Co-op
+
+Up to four miners can work one claim together. One browser is the host and runs the game. The others are guests and join it.
+
+1. On the host's computer, run `node iso/serve.js`. It needs Node and no packages. It prints the addresses to open. To use a port other than 8080, give its number: `node iso/serve.js 9000`.
+2. The host opens the address that ends in `?host`, then starts or continues a game in the usual way.
+3. Each guest opens an address that ends in `?join`. A guest must be able to reach the host's computer, for example on the same network.
+
+The server gives the files of the game to any computer that can reach its port. Stop it with Ctrl+C when you are done.
+
+- The cash, the gold, the equipment and the season belong to all the miners together. Any miner can buy from the catalog and deal with the bank.
+- A machine takes one driver.
+- Only the host starts a season, ends one early and retires. Only the host has the save.
+- While guests are on the claim, the clock runs on when the host opens the catalog or the help page.
+- A guest who leaves sets down what they carry. If the host leaves, the game ends for the guests.
+- A guest's own miner answers a moment late, because the host moves it. This is made for one house network, not for the internet.
+
 ### Other differences from the 2D game
 
 - There is no cut, no tub and no tailings yard. The sluice stands on the ground where you set it.
@@ -153,6 +170,7 @@ The creek comes in at the east end and runs off at the west end. Water runs down
 | `vendor/rapier.js` | The Rapier 2D physics engine. Its licence, Apache 2.0, is in `vendor/RAPIER-LICENSE`. |
 | `spec/` | The design of the game in plain language. Start at `spec/README.md`. |
 | `iso/index.html`, `iso/game.js` | The isometric build: its page and the whole game |
+| `iso/serve.js` | The co-op server. It serves the game and passes messages between the host and the guests. |
 | `iso/models/` | Machine models as glTF files, one a machine. `build.py` builds them in Blender. |
 | `iso/spike.js` | The first 3D experiment: earth and one excavator. No page loads it now. |
 | `vendor/rapier3d.js` | The Rapier 3D physics engine, for the isometric build. Same licence. |

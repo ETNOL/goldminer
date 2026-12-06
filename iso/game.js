@@ -3,6 +3,9 @@
 // The grid is the truth: the ground is a grid of heights, loose dirt is balls while it moves, and a ball that comes to rest packs back into the grid as fill. Every piece of dirt carries its gold.
 'use strict';
 const R = RAPIER3D, QS = new URLSearchParams(location.search);
+// Co-op: one browser hosts and runs the claim, and up to three more join it. role: 'host' or 'guest', or none in a game alone. n: the number of this screen's miner, 0 for the host.
+// guests: how many have joined. ev: what the guests are to hear and read since the last send. all: the claim itself speaks (the plant, the bank, the season), so every miner hears it.
+const NET = { role: QS.has('join') ? 'guest' : '', n: 0, guests: 0, ev: [], all: 0, ws: null, ready: false, at: 0, wat: 0, sj: '', sig: '', why: '', fx: 0, sendT: 0 };
 
 // ---------- util
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -83,9 +86,10 @@ const SFX = {
   horn: () => { tone(196, 0.6, 'sawtooth', 0.09); tone(247, 0.6, 'sawtooth', 0.09); },
   sample: () => { noise(0.5, 0.08, 1200, 0.4); },
 };
-const sfxAt = {};
-// ponytail: a miner hears only its own work. Play the others' by distance if that is missed.
-function sfx(n, a, gap = 0) { if (!AC || PL !== ME) return; const now = performance.now(); if (gap && now - (sfxAt[n] || 0) < gap) return; sfxAt[n] = now; SFX[n](a); }
+// Who hears a sound or reads a line: the miner whose turn it is, or every miner when the claim itself speaks. The host passes the guests theirs. True when this screen is one of them.
+function heard(ev, all = NET.all) { const host = NET.role === 'host' && NET.guests > 0; if (host && (all || PL !== ME)) NET.ev.push([all ? -1 : PL.n, ...ev]); return PL === ME || host && !!all; }
+// ponytail: a miner hears only its own work and the claim's. Play the others' by distance if that is missed.
+function sfx(n, a, gap = 0) { const now = performance.now(); if (gap && now - (PL.sfxAt[n] || 0) < gap) return; PL.sfxAt[n] = now; if (heard(['s', n, a]) && AC) SFX[n](a); }
 
 // ---------- game state
 const S = {
@@ -569,10 +573,10 @@ function offClaim() { if (S.time - (S.nagT || -9) > 5) { S.nagT = S.time; toast(
 
 // ---------- fx: what the game says on the screen. A floater is a line of text that rises from a point of the world. A puff is a burst of specks.
 const floaters = [], parts = [];
-function floater(x, y, z, text, col = '#ffd23f', size = 15) { floaters.push({ p: [x, y, z], text, col, life: 1.6, size }); }
-function puff(x, y, z, n, col, sp = 2, life = 0.5, g = 6, size = 0.035) { for (let i = 0; i < n && parts.length < 400; i++) parts.push({ p: [x, y, z], v: [rand(-sp, sp), rand(-0.3 * sp, sp), rand(-sp, sp)], life: life * rand(0.6, 1), col, g, size: size * rand(0.6, 1.4) }); }
-function toast(msg, ms = 4200) { if (PL !== ME) return; const t = $('toasts'), d = document.createElement('div'); d.className = 'toast'; d.innerHTML = msg; t.appendChild(d); setTimeout(() => d.remove(), ms); while (t.children.length > 3) t.firstChild.remove(); }
-function tipOnce(k, msg) { if (S.tips[k] || PL !== ME) return; S.tips[k] = 1; toast(msg, 7000); }
+function floater(x, y, z, text, col = '#ffd23f', size = 15) { heard(['f', x, y, z, text, col, size], 1); floaters.push({ p: [x, y, z], text, col, life: 1.6, size }); }
+function puff(x, y, z, n, col, sp = 2, life = 0.5, g = 6, size = 0.035) { heard(['p', x, y, z, n, col, sp, life, g, size], 1); for (let i = 0; i < n && parts.length < 400; i++) parts.push({ p: [x, y, z], v: [rand(-sp, sp), rand(-0.3 * sp, sp), rand(-sp, sp)], life: life * rand(0.6, 1), col, g, size: size * rand(0.6, 1.4) }); }
+function toast(msg, ms = 4200, all = NET.all) { if (!heard(['t', msg, ms], all)) return; const t = $('toasts'), d = document.createElement('div'); d.className = 'toast'; d.innerHTML = msg; t.appendChild(d); setTimeout(() => d.remove(), ms); while (t.children.length > 3) t.firstChild.remove(); }
+function tipOnce(k, msg) { if (S.tips[k] || PL !== ME && NET.role !== 'host') return; S.tips[k] = 1; toast(msg, 7000, 1); } // a tip is shown once, so every miner reads it
 function addGold(amt, p, pop) {
   S.gold += amt; S.stats.career += amt;
   if (!pop) return;
@@ -588,11 +592,11 @@ function addGold(amt, p, pop) {
 // PL, inp and edge are the miner whose turn it is. tick() gives each a turn; outside tick() the turn is ME's, so the drawing, the HUD and the coach read ME through them.
 // ponytail: the turn is a global, not an argument, so the code for one miner reads as it did. Pass the miner down if some code must ever hold two at once.
 const newPlayer = n => ({ n, x: 28, z: 16, y: 0, vy: 0, face: 0, veh: null, load: newLoad(), stride: 0, walk: 0, swing: 0, digT: 0, panT: 0, acc: 0, busy: 0, back: null, aim: { x: 0, z: 0 }, panning: false,
-  inp: { w: 0, a: 0, s: 0, d: 0, dig: 0, dump: 0, e: 0, f: 0, C: null }, edge: {}, placing: null, det: 0, detT: 0, detBeep: 0, gait: 0, gaitW: 0 });
+  inp: { w: 0, a: 0, s: 0, d: 0, dig: 0, dump: 0, e: 0, f: 0, C: null }, edge: {}, placing: null, det: 0, detT: 0, detBeep: 0, gait: 0, gaitW: 0, sfxAt: {} });
 const PLAYERS = [newPlayer(0)]; let ME = PLAYERS[0], PL = ME, inp = ME.inp, edge = ME.edge;
 function turn(p) { PL = p; inp = p.inp; edge = p.edge; }
 const driverOf = v => PLAYERS.find(p => p.veh === v);
-function addPlayer() { const p = newPlayer(PLAYERS.length), c = camp(); p.x = c.x + 1.2 * p.n; p.z = c.z; p.y = groundAt(p.x, p.z); p.set = true; PLAYERS.push(p); return p; }
+function addPlayer(n = PLAYERS.length) { const p = newPlayer(n), c = camp(); p.x = c.x + 1.2 * p.n; p.z = c.z; p.y = groundAt(p.x, p.z); p.set = true; PLAYERS.push(p); return p; }
 function dropPlayer(p) { // a miner who leaves steps down from the machine and sets the buckets on the ground
   turn(p); if (PL.veh) exitVeh(); if (PL.load.v > 0) deposit(PL.x, PL.z, PL.load.v, PL.load.g, PL.load.r / PL.load.v);
   PLAYERS.splice(PLAYERS.indexOf(p), 1); if (ME === p) ME = PLAYERS[0]; turn(ME);
@@ -627,7 +631,7 @@ function hop() {
   PL.x = to.x; PL.z = to.z; PL.y = groundAt(to.x, to.z); PL.vy = 0;
 }
 function tickMiner() {
-  const B = camBasis(), fl = Math.hypot(B.toCam[0], B.toCam[2]), ud = inp.w - inp.s, lr = inp.d - inp.a; // W walks up the screen
+  const B = camBasis(inp.yaw ?? cam.yaw), fl = Math.hypot(B.toCam[0], B.toCam[2]), ud = inp.w - inp.s, lr = inp.d - inp.a; // W walks up the screen: a guest's own screen, which it sends the turn of
   let mx = -ud * B.toCam[0] / fl + lr * B.r[0], mz = -ud * B.toCam[2] / fl + lr * B.r[2];
   if (PL.busy > 0) { PL.busy -= DT; mx = mz = 0; if (PL.busy <= 0) finishProspect(); }
   const q = PL.load.v / handCap(), ml = Math.hypot(mx, mz);
@@ -655,6 +659,7 @@ function tickMiner() {
   if (edge.t && S.up.sluice) PL.placing = PL.placing ? null : { yaw: SL.on ? SL.yaw : Math.PI };
   if (edge.p && S.up.pump) PL.placing = PL.placing ? null : { yaw: PU.on ? PU.yaw : Math.PI, pump: true };
   if (PL.placing) {
+    if (edge.wheel) PL.placing.yaw += edge.wheel * Math.PI / 12;
     const st = PL.placing.st = PL.placing.pump ? pumpSite(C.x, C.z, PL.placing.yaw) : sluiceSite(C.x, C.z, PL.placing.yaw);
     if (inp.dump) PL.placing = null; else if (edge.click) { if (!st.ok) sfx('err', 0, 300); else { if (st.pump) Object.assign(PU, { on: true, x: st.x, z: st.z, yaw: st.yaw }); else placeSluice(st); PL.placing = null; sfx('buy'); } }
     return;
@@ -1077,32 +1082,32 @@ const icon = (() => {
 function b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s); }
 function unb64(s) { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
 const b64of = a => b64(new Uint8Array(a.buffer));
-function save(key = SAVE_KEY) {
-  try {
-    const dug = new Uint16Array(NV), fr = new Uint16Array(NV);
-    for (let i = 0; i < NV; i++) { dug[i] = Math.min(65535, Math.round((orig[i] - base[i]) * 1000)); fr[i] = Math.min(65535, Math.round(frock[i] * 1000)); }
-    localStorage.setItem(key, JSON.stringify({ seed: S.seed, season: S.season, cash: S.cash, loan: S.loan, up: S.up, flags: S.flags, deed: S.deed, stats: S.stats, tips: S.tips, dug: b64of(dug), fill: b64of(fill), frock: b64of(fr), fgold: b64of(fgold), wat: b64of(wat), sl: [SL.on, SL.x, SL.z, SL.yaw], pu: [PU.on, PU.x, PU.z, PU.yaw], pl: [PL.x, PL.z] }));
-  } catch (e) { console.warn('save failed', e); }
+// The claim as one record: the books, the ground as it was dug, the water, the sluice and the pump. A save is this record, and so is what a miner who joins is sent.
+function pack() {
+  const dug = new Uint16Array(NV), fr = new Uint16Array(NV);
+  for (let i = 0; i < NV; i++) { dug[i] = Math.min(65535, Math.round((orig[i] - base[i]) * 1000)); fr[i] = Math.min(65535, Math.round(frock[i] * 1000)); }
+  return { seed: S.seed, season: S.season, cash: S.cash, loan: S.loan, up: S.up, flags: S.flags, deed: S.deed, stats: S.stats, tips: S.tips, dug: b64of(dug), fill: b64of(fill), frock: b64of(fr), fgold: b64of(fgold), wat: b64of(wat), sl: [SL.on, SL.x, SL.z, SL.yaw], pu: [PU.on, PU.x, PU.z, PU.yaw], pl: [PL.x, PL.z] };
 }
-function load(key = SAVE_KEY) {
-  try {
-    const d = JSON.parse(localStorage.getItem(key)); if (!d || !d.dug) return false;
-    const dug = new Uint16Array(unb64(d.dug).buffer), fl = new Float32Array(unb64(d.fill).buffer), fr = new Uint16Array(unb64(d.frock).buffer), fg = new Float32Array(unb64(d.fgold).buffer);
-    if (dug.length !== NV || fg.length !== NV) return false;
-    Object.assign(S, { seed: d.seed, season: d.season, cash: d.cash, loan: d.loan || 0, up: Object.assign(S.up, d.up), flags: d.flags || [], deed: !!d.deed, stats: Object.assign(S.stats, d.stats), tips: d.tips || {} });
-    genWorld();
-    for (let i = 0; i < NV; i++) { base[i] = Math.max(rock[i], orig[i] - dug[i] / 1000); fill[i] = fl[i]; frock[i] = Math.min(fill[i], fr[i] / 1000); fgold[i] = fg[i]; setH(i); }
-    if (d.wat) { const w = new Float32Array(unb64(d.wat).buffer); if (w.length === NV) { wat.set(w); wetBox(); } }
-    if (d.sl) { [SL.on, SL.x, SL.z, SL.yaw] = d.sl; SITE = null; } if (d.pu) [PU.on, PU.x, PU.z, PU.yaw] = d.pu; if (d.pl) { [PL.x, PL.z] = d.pl; PL.set = true; }
-    changed = glAll = true; box[0] = box[2] = 0; box[1] = NX; box[3] = NZ; // the whole map is new: flush() builds its collider again
-    return true;
-  } catch (e) { return false; }
+function save(key = SAVE_KEY) { try { localStorage.setItem(key, JSON.stringify(pack())); } catch (e) { console.warn('save failed', e); } }
+function unpack(d) {
+  if (!d || !d.dug) return false;
+  const dug = new Uint16Array(unb64(d.dug).buffer), fl = new Float32Array(unb64(d.fill).buffer), fr = new Uint16Array(unb64(d.frock).buffer), fg = new Float32Array(unb64(d.fgold).buffer);
+  if (dug.length !== NV || fg.length !== NV) return false;
+  Object.assign(S, { seed: d.seed, season: d.season, cash: d.cash, loan: d.loan || 0, up: Object.assign(S.up, d.up), flags: d.flags || [], deed: !!d.deed, stats: Object.assign(S.stats, d.stats), tips: d.tips || {} });
+  genWorld();
+  for (let i = 0; i < NV; i++) { base[i] = Math.max(rock[i], orig[i] - dug[i] / 1000); fill[i] = fl[i]; frock[i] = Math.min(fill[i], fr[i] / 1000); fgold[i] = fg[i]; setH(i); }
+  if (d.wat) { const w = new Float32Array(unb64(d.wat).buffer); if (w.length === NV) { wat.set(w); wetBox(); } }
+  if (d.sl) { [SL.on, SL.x, SL.z, SL.yaw] = d.sl; SITE = null; } if (d.pu) [PU.on, PU.x, PU.z, PU.yaw] = d.pu; if (d.pl) { [PL.x, PL.z] = d.pl; PL.set = true; }
+  changed = glAll = true; box[0] = box[2] = 0; box[1] = NX; box[3] = NZ; // the whole map is new: flush() builds its collider again
+  return true;
 }
+function load(key = SAVE_KEY) { try { return unpack(JSON.parse(localStorage.getItem(key))); } catch (e) { return false; } }
 const hasSave = () => { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } };
 
 // ---------- seasons, shop, screens
-function showModal(html) { const m = $('modal'); m.innerHTML = '<div class="sheet">' + html + '</div>'; m.classList.add('on'); }
-function hideModal() { $('modal').classList.remove('on'); $('modal').style.background = ''; }
+let shopOpen = null; // while the catalog is on the screen: the call that draws it again
+function showModal(html) { shopOpen = null; const m = $('modal'); m.innerHTML = '<div class="sheet">' + html + '</div>'; m.classList.add('on'); }
+function hideModal() { shopOpen = null; $('modal').classList.remove('on'); $('modal').style.background = ''; }
 function startSeason() {
   G.sold += S.gold; S.gold = 0; S.tail = 0; S.t = SEASON_LEN; S.warned = 0;
   S.price = Math.round(OZ * (0.9 + mulberry(S.seed + S.season * 977)() * 0.25) / 10) * 10;
@@ -1164,24 +1169,28 @@ function openShop(between) {
   { const room = Math.max(0, creditFor(S.season) - S.loan), bor = Math.min(LOAN_STEP, room), rep = Math.min(LOAN_STEP, S.loan, Math.max(0, S.cash));
     h += '<div class="card"><h3>The Bank</h3><div class="own">' + (S.loan > 0 ? 'Owed ' + money(S.loan) : 'No debt') + '</div><div class="sub">Lends up to ' + money(creditFor(S.season)) + '. ' + LOAN_RATE * 100 + '% interest every 30 days. Due at freeze-up: that interest plus a tenth of the balance' + (S.loan > 0 ? ', ' + money(loanDue()) + ' so far' : '') + '.</div><div class="next"><div class="row"><b>Borrow</b><button class="btn" data-buy="borrow"' + (bor < 1 ? ' disabled' : '') + '>+' + money(bor || LOAN_STEP) + '</button></div>' + (S.loan > 0 ? '<div class="row" style="margin-top:6px"><b>Pay down</b><span><button class="btn" data-buy="repay"' + (rep < 1 ? ' disabled' : '') + '>' + money(rep || Math.min(LOAN_STEP, S.loan)) + '</button> <button class="btn" data-buy="repayall"' + (S.cash < S.loan ? ' disabled' : '') + '>All</button></span></div>' : '') + '</div></div>'; }
   { const e = estate(), can = e >= RETIRE;
-    h += '<div class="card" style="background:#2b2115;color:#efe2c4"><h3 style="color:#f4c430">Retirement</h3><div class="own">Your outfit is worth ' + money(e) + '</div><div class="sub" style="color:#c9b78d">Cash, the deed, and your gear sold at half price, less the bank. Sell up with ' + money(RETIRE) + ' or better and you are done: every dollar past it is your score.</div><div class="next" style="border-color:#6b5a3a"><div class="row"><b>' + (can ? 'Score ' + money(e - RETIRE) : money(RETIRE - e) + ' short') + '</b>' + (between ? '<button class="btn" ' + (can ? 'style="background:#f4c430;color:#2b2115"' : 'disabled') + ' data-buy="retire">Retire</button>' : '') + '</div>' + (between ? '' : '<div class="sub" style="color:#c9b78d">Sell up in the winter catalog, after freeze-up.</div>') + '</div></div>'; }
-  h += '</div><div class="btns"><button class="btn" id="mA">' + (between ? 'Start season ' + S.season : 'Back to work') + '</button></div>';
-  showModal(h);
-  $('mA').onclick = () => { if (between) startSeason(); else { hideModal(); S.mode = 'play'; } };
+    h += '<div class="card" style="background:#2b2115;color:#efe2c4"><h3 style="color:#f4c430">Retirement</h3><div class="own">Your outfit is worth ' + money(e) + '</div><div class="sub" style="color:#c9b78d">Cash, the deed, and your gear sold at half price, less the bank. Sell up with ' + money(RETIRE) + ' or better and you are done: every dollar past it is your score.</div><div class="next" style="border-color:#6b5a3a"><div class="row"><b>' + (can ? 'Score ' + money(e - RETIRE) : money(RETIRE - e) + ' short') + '</b>' + (between ? '<button class="btn" ' + (can && NET.role !== 'guest' ? 'style="background:#f4c430;color:#2b2115"' : 'disabled') + ' data-buy="retire">Retire</button>' : '') + '</div>' + (between ? '' : '<div class="sub" style="color:#c9b78d">Sell up in the winter catalog, after freeze-up.</div>') + '</div></div>'; }
+  h += '</div><div class="btns"><button class="btn" id="mA"' + (between && NET.role === 'guest' ? ' disabled>The host starts the season' : '>' + (between ? 'Start season ' + S.season : 'Back to work')) + '</button></div>';
   const again = () => { const y = $('modal').firstChild.scrollTop; S.mode = between ? 'summary' : 'play'; openShop(between); $('modal').firstChild.scrollTop = y; };
+  showModal(h); shopOpen = again;
+  $('mA').onclick = () => { if (between) startSeason(); else { hideModal(); S.mode = 'play'; } };
   for (const b of $('modal').querySelectorAll('[data-buy]')) b.onclick = () => {
     const k = b.dataset.buy;
-    if (k === 'borrow' || k === 'repay' || k === 'repayall') {
-      const amt = k === 'borrow' ? Math.min(LOAN_STEP, creditFor(S.season) - S.loan) : -Math.min(k === 'repay' ? LOAN_STEP : S.loan, S.loan, S.cash);
-      if (k === 'borrow' ? amt < 1 : amt > -0.005 || (k === 'repayall' && S.cash < S.loan)) return;
-      S.loan += amt; S.cash += amt; if (amt < 0) S.int = Math.max(0, S.int + amt); if (S.loan < 1) { S.cash -= S.loan; S.loan = 0; } sfx('buy'); again(); return;
-    }
     if (k === 'retire') { if (b.dataset.sure) showRetire(); else { b.dataset.sure = 1; b.textContent = 'Sure? For good'; } return; }
-    if (k === 'deed') { S.cash -= DEED; S.deed = true; sfx('nugget'); again(); return; }
-    const cat = CAT.find(c => c.k === k), nx = cat.tiers[S.up[k] + 1];
-    if (!nx || S.cash < nx.c) return;
-    S.cash -= nx.c; S.up[k]++; sfx('buy'); applyUpgrades(); again();
+    if (NET.role === 'guest') send({ t: 'buy', k }); else if (buy(k)) again(); // a guest asks the host, and its catalog draws again when the books come back
   };
+}
+// One purchase from the catalog, or one turn at the bank. False if the books do not allow it: a guest's catalog can be a moment behind them.
+function buy(k) {
+  if (k === 'borrow' || k === 'repay' || k === 'repayall') {
+    const amt = k === 'borrow' ? Math.min(LOAN_STEP, creditFor(S.season) - S.loan) : -Math.min(k === 'repay' ? LOAN_STEP : S.loan, S.loan, S.cash);
+    if (k === 'borrow' ? amt < 1 : amt > -0.005 || (k === 'repayall' && S.cash < S.loan)) return false;
+    S.loan += amt; S.cash += amt; if (amt < 0) S.int = Math.max(0, S.int + amt); if (S.loan < 1) { S.cash -= S.loan; S.loan = 0; } sfx('buy'); return true;
+  }
+  if (k === 'deed') { if (S.deed || S.cash < DEED || S.loan > 0) return false; S.cash -= DEED; S.deed = true; sfx('nugget'); return true; }
+  const cat = CAT.find(c => c.k === k), nx = cat && cat.tiers[S.up[k] + 1];
+  if (!nx || S.cash < nx.c || cat.req && S.up[cat.req] < (cat.reqLv || 1)) return false;
+  S.cash -= nx.c; S.up[k]++; sfx('buy'); applyUpgrades(); return true;
 }
 function showRetire() {
   const e = estate(), score = Math.round(e - RETIRE), best = bestScore();
@@ -1200,9 +1209,9 @@ const HELP = '<div class="keys">' + [
   ['Click in the truck', 'tip the bed'], ['In the dozer', 'left mouse drops the blade to cut, right raises it to spread · Q drops the ripper'], ['Q in the excavator', 'swap bucket and rock breaker'], ['R', 'recover a stuck machine to firm ground'], ['H', 'empty-handed: hop between the sluice and your diggings'], ['T', 'move the sluice: wheel turns it, click sets it down'], ['P', 'move the pump, the same way'], ['Z / X', 'turn the view'], ['C', 'see through ground that hides you, on or off'], ['Mouse wheel', 'zoom'], ['B', 'supply catalog'], ['Esc', 'this page · end the season early']].map(k => '<div><kbd>' + k[0] + '</kbd> ' + k[1] + '</div>').join('') + '</div>';
 function showHelp() {
   if (S.mode !== 'play') return; S.mode = 'help'; if (engine) engine.g.gain.value = 0;
-  showModal('<h2>How a season goes</h2><p><b>Prospect</b> to find rich ground. <b>Dig</b> it. <b>Haul</b> it to water. <b>Wash</b> it for gold, with a pan at the creek or in the hopper of a sluice. Cover the lease before freeze-up and spend the profit on bigger iron.</p>' + HELP + '<div class="btns"><button class="btn" id="mA">Back to work</button><button class="btn ghost" id="mE">End the season now</button></div>');
+  showModal('<h2>How a season goes</h2><p><b>Prospect</b> to find rich ground. <b>Dig</b> it. <b>Haul</b> it to water. <b>Wash</b> it for gold, with a pan at the creek or in the hopper of a sluice. Cover the lease before freeze-up and spend the profit on bigger iron.</p>' + HELP + '<div class="btns"><button class="btn" id="mA">Back to work</button>' + (NET.role === 'guest' ? '' : '<button class="btn ghost" id="mE">End the season now</button>') + '</div>');
   $('mA').onclick = () => { hideModal(); S.mode = 'play'; };
-  $('mE').onclick = () => { if ($('mE').dataset.sure) endSeason(); else { $('mE').dataset.sure = 1; $('mE').textContent = 'Sure? Whatever is unwashed stays unwashed'; } };
+  if ($('mE')) $('mE').onclick = () => { if ($('mE').dataset.sure) endSeason(); else { $('mE').dataset.sure = 1; $('mE').textContent = 'Sure? Whatever is unwashed stays unwashed'; } };
 }
 function showTitle() {
   const sv = hasSave();
@@ -1213,7 +1222,7 @@ function showTitle() {
 }
 let booted = false;
 function boot(cont) {
-  if (booted) return; booted = true;
+  if (booted) return; booted = true; if (QS.has('host')) netOpen();
   const fresh = !(cont && load());
   tractKinds().forEach((k, n) => Object.assign(CAT.find(c => c.k === 'land').tiers[n + 1], TRACTS[k]));
   applyUpgrades(); if (fresh) showOffer(); else startSeason();
@@ -1270,8 +1279,8 @@ function updateHud() {
 // ---------- camera and cursor
 const cam = { yaw: Math.PI * 0.75, yawT: Math.PI * 0.75, zoom: 11, t: [0, 0, 0], cut: true }, mouse = { x: 0, y: 0 }, FAR = 200;
 let W = 1, H = 1;
-function camBasis() {
-  const p = 0.6155, toCam = [Math.cos(cam.yaw) * Math.cos(p), Math.sin(p), Math.sin(cam.yaw) * Math.cos(p)], fw = scale(toCam, -1), r = norm(cross(fw, [0, 1, 0]));
+function camBasis(yaw = cam.yaw) {
+  const p = 0.6155, toCam = [Math.cos(yaw) * Math.cos(p), Math.sin(p), Math.sin(yaw) * Math.cos(p)], fw = scale(toCam, -1), r = norm(cross(fw, [0, 1, 0]));
   return { toCam, fw, r, up: cross(r, fw) };
 }
 // Ground that hides the bucket, the machine or the miner is drawn see-through, and the cursor passes through it too: what you see is what you aim at.
@@ -1296,23 +1305,26 @@ function pick() {
 
 // ---------- one step of the world
 let testing = false;
+function tickFx() { // floaters rise and fade, specks fly and fall
+  for (let k = floaters.length - 1; k >= 0; k--) { const f = floaters[k]; f.p[1] += 0.7 * DT; if ((f.life -= DT) <= 0) floaters.splice(k, 1); }
+  for (let k = parts.length - 1; k >= 0; k--) { const p = parts[k]; p.v[1] -= p.g * DT; p.p = add(p.p, p.v, DT); if ((p.life -= DT) <= 0) parts.splice(k, 1); }
+}
 function tick() {
   S.time += DT; S.t -= DT; while (S.intN < Math.min(3, Math.floor((1 - S.t / SEASON_LEN) * 4))) accrue();
   if (!testing) inp.C = pick() || inp.C;
-  for (const p of PLAYERS) { turn(p); if (!PL.veh) tickMiner(); else if (edge.e) exitVeh(); else if (edge.r) recover(PL.veh); }
+  NET.all = 0; for (const p of PLAYERS) { turn(p); if (!PL.veh) tickMiner(); else if (edge.e) exitVeh(); else if (edge.r) recover(PL.veh); }
   for (const v of VEHS) {
     const p = driverOf(v), driven = !!p; turn(p || ME); drive(v, driven ? inp.w - inp.s : 0, driven ? inp.d - inp.a : 0);
     if (v.kind === 'ex') tickEx(v, driven); else if (v.kind === 'truck') tickTruck(v, driven); else tickDozer(v, driven);
 
     const F = frameOf(v); v.body.setNextKinematicTranslation({ x: v.x, y: v.y, z: v.z }); v.body.setNextKinematicRotation(quat(F.f, F.u, F.s));
   }
-  turn(ME);
+  turn(ME); NET.all = 1; // from here the claim itself speaks
   if (S.up.discover >= 3) tickSurvey(8);
   tickPlant(); tickPump(); slump(); settle(); seep(); flow(); erode(); flush();
   const t0 = performance.now(); world.step(); stepMs += (performance.now() - t0 - stepMs) * 0.05;
   guard();
-  for (let k = floaters.length - 1; k >= 0; k--) { const f = floaters[k]; f.p[1] += 0.7 * DT; if ((f.life -= DT) <= 0) floaters.splice(k, 1); }
-  for (let k = parts.length - 1; k >= 0; k--) { const p = parts[k]; p.v[1] -= p.g * DT; p.p = add(p.p, p.v, DT); if ((p.life -= DT) <= 0) parts.splice(k, 1); }
+  tickFx();
   if (S.t <= 60 && !S.warned) { S.warned = 1; toast('<b>One minute to freeze-up.</b> Get your dirt washed. Done already? <kbd>Esc</kbd> ends the season early.', 7000); sfx('horn'); }
   for (const p of PLAYERS) for (const k in p.edge) delete p.edge[k];
   if (S.t <= 0) endSeason();
@@ -1756,7 +1768,7 @@ cv.addEventListener('mousedown', e => { audioInit(); if (e.button === 0) { inp.d
 addEventListener('mouseup', e => { if (e.button === 0) inp.dig = 0; if (e.button === 2) inp.dump = 0; });
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('blur', () => { inp.w = inp.a = inp.s = inp.d = inp.dig = inp.dump = inp.e = inp.f = 0; });
-addEventListener('wheel', e => { if (PL.placing) PL.placing.yaw += Math.sign(e.deltaY) * Math.PI / 12; else if (S.mode === 'play') cam.zoom = clamp(cam.zoom * (e.deltaY > 0 ? 1.1 : 0.9), 5, 30); }, { passive: true });
+addEventListener('wheel', e => { if (PL.placing) edge.wheel = (edge.wheel || 0) + Math.sign(e.deltaY); else if (S.mode === 'play') cam.zoom = clamp(cam.zoom * (e.deltaY > 0 ? 1.1 : 0.9), 5, 30); }, { passive: true });
 
 // ---------- self-check: open iso/index.html?selftest
 function selfTest() {
@@ -1984,24 +1996,171 @@ function selfTest() {
     const b0 = 28 + jb.length; [0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1].forEach((w, k) => dv.setFloat32(b0 + k * 4, w, true)); [2, 1, 0].forEach((w, k) => dv.setUint16(b0 + 72 + k * 2, w, true));
     let m = null, bad = false; try { m = parseGLB(buf).boom[0]; } catch (e) { m = { P: [], N: [], col: [e.message] }; } try { parseGLB(new ArrayBuffer(40)); } catch (e) { bad = true; }
     ok(m.P.join() === '0,2,0,1,0,0,0,0,0' && m.N.join() === '0,0,1,0,0,1,0,0,1' && m.col.join() === '1,0.5,0' && bad, 'a glTF file reads into parts: triangles by index, normals, and the ink of each material: ' + m.col.join()); }
+  { // co-op: what a host sends of the ground, the water and the loose dirt, a guest reads back the same
+    GROUND.forEach((g, a) => sent[a].set(g)); const i = vi(200, 40), was = GROUND.map(g => g[i]); base[i] -= 0.3; fill[i] += 0.11; fgold[i] += 2; const want = GROUND.map(g => g[i]), gm = packGround();
+    GROUND.forEach((g, a) => { g[i] = was[a]; }); unpackGround(gm); const gOk = new Uint32Array(gm, 0, 2)[1] === 1 && GROUND.every((g, a) => g[i] === want[a]) && hgt[i] === Math.fround(base[i] + fill[i]) && !packGround();
+    GROUND.forEach((g, a) => { g[i] = was[a]; }); setH(i);
+    const w0 = wat.slice(), wm = packWater(); wat.fill(0); unpackWater(wm); let wd = 0, wn = 0; for (let k = 0; k < NV; k++) { wd = Math.max(wd, Math.abs(wat[k] - w0[k])); if (w0[k] > 0) wn++; } wat.set(w0); wetBox();
+    spawnBall(40.3, 3.21, 17.7, 0, 0, 0, 0, 1); const bm = packBalls(), real = balls.splice(0); unpackBalls(bm); const gb = balls[real.length - 1], bOk = balls.length === real.length && Math.hypot(gb.p.x - 40.3, gb.p.y - 3.21, gb.p.z - 17.7) < 0.005 && gb.rk && gb.n === (real[real.length - 1].n & 65535);
+    balls.length = 0; balls.push(...real); killBall(balls.length - 1);
+    ok(gOk && wn > 100 && wd < 6e-4 && bOk && !buy('nothing') && !buy('retire'), 'co-op: a guest reads back the ground, the water and the loose dirt as the host sent them, and the catalog sells nothing it does not list: water off by at most ' + (wd * 1000).toFixed(2) + ' mm over ' + wn + ' points');
+  }
   const pass = out.every(l => l[0] === 'o');
   document.title = 'selftest ' + (pass ? 'PASS' : 'FAIL'); $('test').textContent = 'SELFTEST ' + (pass ? 'PASS' : 'FAIL') + '   ' + ((performance.now() - t0) / ticks).toFixed(2) + ' ms a tick over ' + ticks + ' ticks, physics step at its worst ' + peak.toFixed(1) + ' ms\n' + out.join('\n');
 }
 
+// ---------- co-op: the wire
+// The host runs the whole claim. A guest runs none of it: thirty times a second it sends what its miner's hands do, and it draws what the host sends back.
+// The host sends a miner who joins the claim as a save holds it. Then, thirty times a second: the columns of ground that changed, every loose ball, and one record of the miners,
+// the machines, the plant and the books (the books only when they change), with the words and sounds since the last one. The water goes five times a second.
+// Both talk through the relay in iso/serve.js. It passes the host's messages to every guest, and each guest's to the host with the guest's number put in front.
+// ponytail: the record is JSON and whole every time, and a guest sees its own miner move only when the host says so: about 140 kB a second with two miners and a tenth of a second behind, which a house network carries.
+// Across the internet, pack the record in binary, send only what changed, and move the guest's own miner at once.
+const GROUND = [base, fill, fgold, frock], sent = [F32(), F32(), F32(), F32()]; // sent: the ground as the guests last had it
+const EASE_LIN = ['x', 'y', 'z', 'pitch', 'roll', 'd', 'ty', 'blade', 'tip'], EASE_ANG = ['face', 'yaw', 'cab'], EASED = new Set([...EASE_LIN, ...EASE_ANG]); // what a guest draws gliding to its place, not jumping
+const KEYS = ['w', 'a', 's', 'd', 'dig', 'dump', 'e', 'f'], EDGES = ['e', 'r', 'q', 'h', 't', 'p', 'click', 'wheel'], MINE = new Set(['gait', 'gaitW', 'veh', 'dig', 'dump']); // MINE: what a guest keeps its own count of
+const flatOf = o => { const r = {}; for (const k in o) { const t = typeof o[k]; if (t === 'number' || t === 'boolean' || t === 'string') r[k] = o[k]; } return r; };
+const round3 = (k, v) => typeof v === 'number' ? Math.round(v * 1e3) / 1e3 : v;
+function send(m) { if (NET.ws && NET.ws.readyState === 1) NET.ws.send(m.byteLength === undefined ? JSON.stringify(m, round3) : m); }
+// Ground: each column that changed since the last send, as its number and then its base, fill, gold and rock.
+function packGround() {
+  const idx = []; for (let i = 0; i < NV; i++) if (base[i] !== sent[0][i] || fill[i] !== sent[1][i] || fgold[i] !== sent[2][i] || frock[i] !== sent[3][i]) idx.push(i);
+  const n = idx.length, buf = new ArrayBuffer(8 + n * 20), I = new Uint32Array(buf, 0, 2 + n), V = new Float32Array(buf, 8 + n * 4); I[0] = 1; I[1] = n;
+  idx.forEach((i, k) => { I[2 + k] = i; for (let a = 0; a < 4; a++) V[k * 4 + a] = sent[a][i] = GROUND[a][i]; });
+  return n ? buf : null;
+}
+function unpackGround(buf) {
+  const n = new Uint32Array(buf, 0, 2)[1], I = new Uint32Array(buf, 8, n), V = new Float32Array(buf, 8 + n * 4, n * 4);
+  for (let k = 0; k < n; k++) { const i = I[k]; if (i >= NV) continue; for (let a = 0; a < 4; a++) GROUND[a][i] = V[k * 4 + a]; setH(i); gsurf[i] = surfGold(i); }
+  glDirty = true;
+}
+// Water: for each row of the grid that is wet, where its water starts, how many points it covers, and the depth at each in millimetres.
+function packWater() {
+  const o = new Uint16Array(4 + VX * 3 + NV); let k = 4, rows = 0;
+  for (let ix = 0; ix <= NX; ix++) {
+    let lo = -1, hi = -1; for (let iz = 0, i = ix * VZ; iz <= NZ; iz++, i++) if (wat[i] > 5e-4) { if (lo < 0) lo = iz; hi = iz; } if (lo < 0) continue;
+    o[k++] = ix; o[k++] = lo; o[k++] = hi - lo + 1; rows++; for (let i = ix * VZ + lo; i <= ix * VZ + hi; i++) o[k++] = Math.min(65535, Math.round(wat[i] * 1000));
+  }
+  new Uint32Array(o.buffer, 0, 2).set([2, rows]); return o.buffer.slice(0, k * 2);
+}
+function unpackWater(buf) {
+  const o = new Uint16Array(buf), rows = new Uint32Array(buf, 0, 2)[1]; wat.fill(0);
+  for (let k = 4, r = 0; r < rows; r++) { const ix = o[k++], lo = o[k++], n = o[k++]; if (ix > NX || lo + n > VZ) return; for (let j = 0; j < n; j++) wat[ix * VZ + lo + j] = o[k++] / 1000; }
+  wetBox();
+}
+// Loose dirt: every ball as where it is to 2 mm, its number, which sets how it lies, and whether it is dark, rock or gold.
+function packBalls() {
+  const n = balls.length, o = new Uint16Array(4 + n * 5); new Uint32Array(o.buffer, 0, 2).set([3, n]);
+  balls.forEach((b, k) => { const p = b.translation(); o.set([p.x * 500, (p.y + 30) * 500, p.z * 500, b.n & 65535, b.shade | (b.rk ? 4 : 0) | (b.g > BV / YDV * 40 ? 8 : 0)], 4 + k * 5); });
+  return o.buffer;
+}
+function unpackBalls(buf) { // a guest's balls are pictures: they have a place and no body
+  const o = new Uint16Array(buf); balls.length = Math.min(new Uint32Array(buf, 0, 2)[1], MAX_BALLS);
+  for (let k = 0; k < balls.length; k++) { const b = balls[k] || (balls[k] = { p: {}, translation() { return this.p; } }), j = 4 + k * 5, f = o[j + 4]; b.p.x = o[j] / 500; b.p.y = o[j + 1] / 500 - 30; b.p.z = o[j + 2] / 500; b.n = o[j + 3]; b.shade = f & 3; b.rk = f & 4; b.g = f & 8 ? 1e9 : 0; }
+}
+function netOpen() {
+  const host = !NET.role; let ws;
+  try { ws = NET.ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws?' + (host ? 'host' : 'join')); } catch (e) { netDown('Co-op wants the game from its own server. Run <b>node iso/serve.js</b> and open the address it prints.'); return; }
+  ws.binaryType = 'arraybuffer'; ws.onmessage = host ? hostMsg : guestMsg;
+  ws.onopen = () => { if (host) { NET.role = 'host'; toast('<b>Hosting.</b> Up to three more miners can join at ' + location.origin + location.pathname + '?join', 12000); } };
+  ws.onclose = () => netDown(NET.why || (host ? 'The co-op server is gone. The claim is yours alone.' : 'The host has left, or no one hosts a game here yet.'));
+}
+// The wire is down. The host plays on alone, and the guests' miners step off the claim. A guest has nothing left to draw.
+function netDown(why) {
+  if (NET.role === 'guest') { NET.ready = false; S.mode = 'over'; showModal('<h2>Off the claim</h2><p>' + why + '</p><div class="btns"><button class="btn" id="mA">Try again</button></div>'); $('mA').onclick = () => location.reload(); return; }
+  for (const p of PLAYERS.filter(q => q !== ME)) dropPlayer(p); NET.role = ''; NET.guests = 0; NET.ev = []; toast(why, 8000);
+}
+// The host hears the relay (a miner has come or gone) and the guests (their hands, and what they buy). A guest is a stranger's browser: every value is checked before it is used.
+function hostMsg(e) {
+  if (typeof e.data !== 'string') return; let m; try { m = JSON.parse(e.data.slice(1)); } catch (err) { return; } if (!m) return;
+  const from = +e.data[0], p = PLAYERS.find(q => q !== ME && q.n === (from || m.n));
+  if (!from) {
+    if (m.t === 'no') NET.why = m.why;
+    else if (m.t === 'hi' && !p && m.n >= 1 && m.n <= 3) {
+      if (!NET.guests++) GROUND.forEach((g, a) => sent[a].set(g));
+      addPlayer(m.n); NET.sj = ''; send({ t: 'full', to: m.n, d: pack() }); toast('A miner has come onto the claim. That makes ' + PLAYERS.length + '.', 4200, 1);
+    } else if (m.t === 'bye' && p) { dropPlayer(p); NET.guests--; toast('A miner has left the claim.', 4200, 1); }
+    return;
+  }
+  if (!p) return;
+  if (m.t === 'buy') { turn(p); const ok = buy(String(m.k)); turn(ME); if (ok && shopOpen) shopOpen(); }
+  else if (m.t === 'in' && Array.isArray(m.i)) {
+    KEYS.forEach((k, j) => { p.inp[k] = m.i[j] ? 1 : 0; }); if (Number.isFinite(m.yaw)) p.inp.yaw = m.yaw; if (m.C && Number.isFinite(m.C[0]) && Number.isFinite(m.C[1])) p.inp.C = { x: m.C[0], z: m.C[1] };
+    for (const k of EDGES) if (m.e && Number.isFinite(m.e[k])) p.edge[k] = (p.edge[k] || 0) + clamp(m.e[k], -12, 12);
+    if (document.hidden) step(performance.now()); // a hidden page gets no frames: the guests' messages keep the claim running
+  }
+}
+function hostSend(ts) {
+  if (ts - NET.at < 30) return; NET.at = ts;
+  const g = packGround(); if (g) send(g); send(packBalls()); if (ts - NET.wat > 200) { NET.wat = ts; send(packWater()); }
+  const { mode, time, seed, t, gold, tail, ...books } = S, sj = JSON.stringify(books, round3);
+  const m = { t: 'st', hm: mode, time, c: [t, gold, tail], HOP, SL, PU, pl: [washing, pumping, tailBuried, washAt], ev: NET.ev, V: VEHS.map(v => ({ ...flatOf(v), load: v.load })),
+    P: PLAYERS.map(p => ({ ...flatOf(p), veh: VEHS.indexOf(p.veh), load: p.load, aim: p.aim, placing: p.placing && { yaw: p.placing.yaw, pump: p.placing.pump }, dig: p.inp.dig, dump: p.inp.dump })) };
+  if (sj !== NET.sj) { NET.sj = sj; m.S = books; } send(m); NET.ev = [];
+}
+function guestMsg(e) {
+  if (typeof e.data !== 'string') { if (NET.ready) [, unpackGround, unpackWater, unpackBalls][new Uint32Array(e.data, 0, 1)[0]](e.data); return; }
+  const m = JSON.parse(e.data);
+  if (m.t === 'id') NET.n = m.n; else if (m.t === 'no') NET.why = m.why; else if (m.t === 'st' && NET.ready) guestState(m);
+  else if (m.t === 'full' && m.to === NET.n) {
+    if (!unpack(m.d)) { NET.why = 'The claim did not come through whole.'; NET.ws.close(); return; }
+    balls.length = 0; flush(); tractKinds().forEach((k, n) => Object.assign(CAT.find(c => c.k === 'land').tiers[n + 1], TRACTS[k]));
+    NET.ready = booted = true; $('hud').hidden = false; hideModal(); S.mode = 'play';
+  }
+}
+// A miner or a machine takes on what the host says of it. Where it stands is kept aside (T) and glided to in guestStep, so thirty records a second draw smooth.
+function took(o, d) { for (const k in d) if (!(o.T && EASED.has(k)) && !MINE.has(k)) o[k] = d[k]; o.T = d; }
+function guestState(m) {
+  if (Math.abs(m.time - S.time) > 0.25) S.time = m.time; [S.t, S.gold, S.tail] = m.c;
+  if (m.S) { Object.assign(S, m.S); $('detWrap').hidden = S.up.discover < 1; const sig = JSON.stringify([S.cash, S.loan, S.up, S.deed, S.season]); if (sig !== NET.sig) { NET.sig = sig; if (shopOpen) shopOpen(); } }
+  VEHS.length = m.V.length; m.V.forEach((d, i) => { if (!VEHS[i] || VEHS[i].kind !== d.kind || VEHS[i].tier !== d.tier) VEHS[i] = {}; took(VEHS[i], d); });
+  const old = new Map(PLAYERS.map(p => [p.n, p])); PLAYERS.length = 0;
+  for (const d of m.P) { const p = old.get(d.n) || newPlayer(d.n); took(p, d); p.veh = VEHS[d.veh] || null; if (p.n !== NET.n) { p.inp.dig = d.dig; p.inp.dump = d.dump; } PLAYERS.push(p); }
+  ME = PLAYERS.find(p => p.n === NET.n) || PLAYERS[0]; turn(ME);
+  Object.assign(HOP, m.HOP); Object.assign(SL, m.SL); Object.assign(PU, m.PU); [washing, pumping, tailBuried, washAt] = m.pl;
+  for (const [to, k, ...a] of m.ev) if (to < 0 || to === NET.n) { if (k === 's') { if (AC && SFX[a[0]]) SFX[a[0]](a[1] ?? undefined); } else (k === 't' ? toast : k === 'f' ? floater : puff)(...a); }
+  // the season is the host's: its winter is every miner's winter, spent in the catalog
+  const winter = m.hm === 'summary' || m.hm === 'title';
+  if (m.hm === 'over') { NET.why = 'The claim is closed: the host has sold up, or lost the ground.'; NET.ws.close(); }
+  else if (winter && S.mode !== 'summary') { S.mode = 'summary'; openShop(true); } else if (!winter && S.mode === 'summary') { hideModal(); S.mode = 'play'; }
+}
+function ease(o, k) {
+  const T = o.T; if (!T) return; if (Math.hypot(T.x - o.x, T.z - o.z) > 3) k = 1; // a hop or a recovery: no gliding across the claim
+  for (const f of EASE_LIN) if (f in T) o[f] += (T[f] - o[f]) * k; for (const f of EASE_ANG) if (f in T) o[f] += Math.atan2(Math.sin(T[f] - o[f]), Math.cos(T[f] - o[f])) * k;
+}
+// A guest's step: no world to run. It ages the words and specks, glides the miners and machines to where the host has them, works out its own cursor, and sends its hands.
+function guestStep(dt) {
+  S.time += dt; for (NET.fx = Math.min(0.1, NET.fx + dt); NET.fx >= DT; NET.fx -= DT) tickFx();
+  if (!NET.ready) return;
+  if (!testing) inp.C = pick() || inp.C;
+  const k = 1 - Math.exp(-dt * 25); for (const o of PLAYERS) ease(o, k); for (const o of VEHS) ease(o, k);
+  if (PL.placing && inp.C) PL.placing.st = (PL.placing.pump ? pumpSite : sluiceSite)(inp.C.x, inp.C.z, PL.placing.yaw);
+  if (S.up.sluice && SL.on) { if (--siteT <= 0 || !SITE) { siteT = 6; SITE = sluiceSite(SL.x, SL.z, SL.yaw); } } else SITE = null;
+  if (S.up.discover >= 3) tickSurvey(8);
+  if ((NET.sendT += dt) < 1 / 30) return; NET.sendT = 0;
+  const on = S.mode === 'play'; send({ t: 'in', i: KEYS.map(q => on ? inp[q] : 0), C: inp.C && [inp.C.x, inp.C.z], yaw: cam.yaw, e: on ? edge : {} }); for (const q in edge) delete edge[q];
+}
+
 // ---------- main loop
 let last = 0, acc = 0;
-function frame(ts) {
+const live = () => S.mode === 'play' || NET.guests > 0 && (S.mode === 'shop' || S.mode === 'help'); // with company on the claim the clock does not stand still behind the host's catalog
+function step(ts) {
   const dt = Math.min(0.1, (ts - last) / 1000); last = ts;
-  if (S.mode === 'play') { acc += dt; let n = 0; while (acc >= DT && n < 3 && S.mode === 'play') { tick(); acc -= DT; n++; } if (n === 3) acc = 0; }
-  else for (const k in edge) delete edge[k]; // the clock stands still behind the catalog and the help page
+  if (NET.role === 'guest') guestStep(dt);
+  else if (live()) {
+    if (S.mode !== 'play') { for (const k of KEYS) inp[k] = 0; for (const k in edge) delete edge[k]; } // the host's own miner stands while the host reads
+    acc += dt; let n = 0; while (acc >= DT && n < 3 && live()) { tick(); acc -= DT; n++; } if (n === 3) acc = 0;
+  } else for (const p of PLAYERS) for (const k in p.edge) delete p.edge[k]; // the clock stands still behind the catalog and the help page
+  if (NET.guests) hostSend(ts);
   if (engine) { const v = S.mode === 'play' && PL.veh; engine.g.gain.value = v ? 0.035 + 0.05 * Math.max(v.thr, v.strain || 0) : 0; if (v) engine.o.frequency.value = 42 + Math.abs(v.moved) * 7 + v.thr * 12 - (v.strain || 0) * 9; } // rising with speed, lugging under strain
-  render(); requestAnimationFrame(frame);
 }
+function frame(ts) { step(ts); render(); requestAnimationFrame(frame); }
 R.init().then(() => {
   const st = QS.has('selftest'); if (st) S.seed = 12345;
   genWorld(); initWorld(); initGL(); ['excavator', 'dozer', 'truck', 'miner'].forEach(loadModel);
   PL.y = groundAt(PL.x, PL.z); cam.t = [PL.x, PL.y + 1, PL.z];
   for (let i = 0; i < 12; i++) $('det').appendChild(document.createElement('i'));
-  if (st) { testing = true; boot(false); startSeason(); selfTest(); } else showTitle();
+  if (st) { testing = true; boot(false); startSeason(); selfTest(); }
+  else if (NET.role === 'guest') { showModal('<h2>Joining the claim…</h2><p class="sub">Asking the host for the ground.</p>'); netOpen(); } else showTitle();
   requestAnimationFrame(ts => { last = ts; frame(ts); });
 });
