@@ -938,7 +938,9 @@ function tickTruck(v, driven) {
 // ---------- catalog
 // The catalog sells everything from the first day, in any order. MACH: the machines. Any number of each can stand on the claim, FLEET_MAX in all, and S.fleet holds one id for each.
 // KIND: what the game knows of a kind of machine: how one is made, how it works for a tick and how it is drawn. A new kind of machine is a row in KIND and its models in MACH.
-// CAT: the lines of gear, which the claim has one of. tiers[0] is what it starts with; any step above the one owned can be bought, at its own price. S.up holds the step owned.
+// CAT: the lines of gear, which the claim has one of. tiers[0] is what it starts with; any step above the one owned can be bought, for the price of that step and of the steps passed over (stepCost). S.up holds the step owned.
+// Prices. A machine sells back at half. A bigger model is priced so that working up to it, selling each machine for the next, costs what going straight to it does plus half of each machine on the way:
+// about $8,800 to the Excavator, $22,900 to the Mining Shovel, $11,200 and $27,500 to the dozers, $8,450 to the Rock Truck. Saving up and skipping a model saves that half.
 // req: what a line needs on the claim before it sells. SHOP: the pages of the catalog.
 const FLEET_MAX = 8;
 const KIND = {
@@ -948,15 +950,16 @@ const KIND = {
 };
 const MACH = [
   { id: 'mini', kind: 'ex', tier: 0, n: 'Mini Excavator', c: 1800, d: 'Tracks, a short boom and a 6-yard bucket that follows your mouse: left click digs, right click dumps. A small blade rides ahead of the tracks. Hold F to lower it and push 3 yards at a time, up to the hopper or back into a hole.' },
-  { id: 'ex', kind: 'ex', tier: 1, n: 'Excavator', c: 7000, d: 'A full-size frame: longer reach, a 12-yard bucket and nearly twice the force of the mini.' },
-  { id: 'shovel', kind: 'ex', tier: 2, n: 'Mining Shovel', c: 14000, d: 'The biggest frame there is, with a 22-yard bucket. Moves mountains.' },
+  { id: 'ex', kind: 'ex', tier: 1, n: 'Excavator', c: 8000, d: 'A full-size frame: longer reach, a 12-yard bucket and nearly twice the force of the mini.' },
+  { id: 'shovel', kind: 'ex', tier: 2, n: 'Mining Shovel', c: 18000, d: 'The biggest frame there is, with a 22-yard bucket. Moves mountains.' },
   { id: 'dozer', kind: 'dozer', tier: 0, n: 'Dozer', c: 3400, d: 'Level, the blade cuts what stands above the tracks and carries it, 10 yards at a time. Left click drops it to dig, right click raises it to spread the load and fill hollows, going forward or backing away. Its weight smooths rough ground as it crosses it. Shoves pay straight into the hopper, pushes tailings out from under the sluice, and throws up a dam or a road in a day. Best on short pushes.' },
-  { id: 'dozer2', kind: 'dozer', tier: 1, n: 'Big Dozer', c: 8000, d: 'An 18-yard blade and nearly twice the push.' },
-  { id: 'dozer3', kind: 'dozer', tier: 2, n: 'Mine Dozer', c: 16000, d: 'A 30-yard blade. Strips a claim in an afternoon.' },
+  { id: 'dozer2', kind: 'dozer', tier: 1, n: 'Big Dozer', c: 9500, d: 'An 18-yard blade and nearly twice the push.' },
+  { id: 'dozer3', kind: 'dozer', tier: 2, n: 'Mine Dozer', c: 21000, d: 'A 30-yard blade. Strips a claim in an afternoon.' },
   { id: 'truck', kind: 'truck', tier: 0, n: 'Dump Truck', c: 1900, d: '30 yards a trip. Load it, back it up to the hopper, tip the bed. Wheels bog down in mud, so keep its road dry.' },
-  { id: 'truck2', kind: 'truck', tier: 1, n: 'Rock Truck', c: 6500, d: '70 yards a trip and more speed.' },
+  { id: 'truck2', kind: 'truck', tier: 1, n: 'Rock Truck', c: 7500, d: '70 yards a trip and more speed.' },
 ];
 const MACH_OF = id => MACH.find(m => m.id === id), owns = kind => S.fleet.some(id => MACH_OF(id).kind === kind);
+const stepCost = (cat, n) => cat.tiers.slice(S.up[cat.k] + 1, n + 1).reduce((a, t) => a + t.c, 0);
 const CAT = [
   { k: 'land', name: 'Ground', tiers: [
     { n: 'Discovery Tract', d: 'Thirty-two metres of easy ground past the stakes.' },
@@ -965,8 +968,8 @@ const CAT = [
   { k: 'discover', name: 'Discovery', tiers: [
     { n: 'Test Pan', d: 'Q: pan a sample from the ground under your boots.' },
     { n: 'Metal Detector', c: 350, d: 'Live signal meter as you walk. Samples read deeper.' },
-    { n: 'Core Drill', c: 1400, d: 'Q: pull a core all the way to bedrock. Comes with the signal meter.' },
-    { n: 'Seismic Survey', c: 4000, d: 'Maps every deposit on the claim: each mark is its depth in feet. Comes with the meter and the drill.' }] },
+    { n: 'Core Drill', c: 1400, d: 'Q: pull a core all the way to bedrock.' },
+    { n: 'Seismic Survey', c: 4000, d: 'Maps every deposit on the claim: each mark is its depth in feet.' }] },
   { k: 'bucket', name: 'Bucket', req: () => owns('ex'), reqMsg: 'Needs an excavator first.', tiers: [
     { n: 'Trenching Bucket', d: 'Narrow. Small loads, but it bites hard ground well. Every excavator on the claim carries the bucket you buy.' },
     { n: 'General Bucket', c: 700, d: 'Half as much again per scoop.' },
@@ -1178,13 +1181,14 @@ function openShop(between) {
     h += '<h3 class="sec">' + sec + '</h3><div class="grid">' + (full && KIND[ks[0]] ? '<div class="sub wide">The claim has room for ' + FLEET_MAX + ' machines, and it is full.</div>' : '');
     for (const k of ks) {
       if (KIND[k]) { // a kind of machine: every model of it, and how many of each stand on the claim
-        h += '<div class="card"><h3>' + KIND[k].name + '</h3><div class="items">' + MACH.filter(m => m.kind === k).map(m => { const n = S.fleet.filter(id => id === m.id).length; return item(icon(k, m.tier), m.n, sell('m:' + m.id, m.c, full), (n ? tag(n + ' on the claim', 1) + ' ' : '') + m.d); }).join('') + '</div></div>';
+        h += '<div class="card"><h3>' + KIND[k].name + '</h3><div class="items">' + MACH.filter(m => m.kind === k).map(m => { const n = S.fleet.filter(id => id === m.id).length; return item(icon(k, m.tier), m.n, sell('m:' + m.id, m.c, full), (n ? '<div class="row">' + tag(n + ' on the claim', 1) + '<button class="btn ghost" data-buy="s:' + m.id + '">Sell ' + (n > 1 ? 'one ' : '') + money(m.c / 2) + '</button></div>' : '') + m.d); }).join('') + '</div></div>';
         continue;
       }
       // a line of gear: every step of it. The first is what the claim has to begin with.
       const cat = CAT.find(c => c.k === k), lv = S.up[k], land = k === 'land', locked = cat.req && !cat.req(), t0 = cat.tiers[0];
       h += '<div class="card' + (land ? ' wide' : '') + '"><h3>' + cat.name + '</h3><div class="sub">' + (t0.n === 'None' ? '' : '<b>' + t0.n + '.</b> ') + t0.d + '</div><div class="items">' + cat.tiers.slice(1).map((t, i) => { const n = i + 1, far = land && n > lv + 1;
-        return item(icon(k, n, n > lv && (locked || far)), t.n, n > lv ? sell(k + ':' + n, t.c, locked || far) : tag(land ? 'Leased' : n === lv ? 'Owned' : 'Have better', n === lv || land), n > lv && locked ? cat.reqMsg : far ? 'It lies past the ' + cat.tiers[n - 1].n + '. Lease that first.' : t.d, n < lv && !land ? ' past' : ''); }).join('') + '</div></div>';
+        const over = cat.tiers.slice(lv + 1, n).map(q => q.n); // the steps a buyer of this one passes over: the price counts them
+        return item(icon(k, n, n > lv && (locked || far)), t.n, n > lv ? sell(k + ':' + n, far ? t.c : stepCost(cat, n), locked || far) : tag(land ? 'Leased' : n === lv ? 'Owned' : 'Have better', n === lv || land), n > lv && locked ? cat.reqMsg : far ? 'It lies past the ' + cat.tiers[n - 1].n + '. Lease that first.' : t.d + (n > lv && over.length ? ' <i>The price counts the ' + over.join(' and the ') + '.</i>' : ''), n < lv && !land ? ' past' : ''); }).join('') + '</div></div>';
     }
     h += '</div>';
   }
@@ -1201,6 +1205,7 @@ function openShop(between) {
   for (const b of $('modal').querySelectorAll('[data-buy]')) b.onclick = () => {
     const k = b.dataset.buy;
     if (k === 'retire') { if (b.dataset.sure) showRetire(); else { b.dataset.sure = 1; b.textContent = 'Sure? For good'; } return; }
+    if (k.startsWith('s:') && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Sure? ' + b.textContent; return; }
     if (NET.role === 'guest') send({ t: 'buy', k }); else if (buy(k)) again(); // a guest asks the host, and its catalog draws again when the books come back
   };
 }
@@ -1216,9 +1221,14 @@ function buy(k) {
     const m = MACH_OF(k.slice(2)); if (!m || S.cash < m.c || S.fleet.length >= FLEET_MAX) return false;
     S.cash -= m.c; S.spent += m.c; S.fleet.push(m.id); sfx('buy'); applyUpgrades(); return true;
   }
+  if (k.startsWith('s:')) { // a machine sold back, at half its price: what it counts for in the outfit anyway. What it carried stays on the claim.
+    const m = MACH_OF(k.slice(2)), mine = m ? VEHS.filter(v => v.mid === m.id) : []; if (!mine.length) return false;
+    const v = mine.find(q => !driverOf(q)) || mine[0]; for (const l of [v.load, v.bl && v.bl.load]) if (l && l.v > 0) deposit(v.x, v.z, l.v, l.g, l.r / l.v);
+    removeVeh(v); S.fleet.splice(S.fleet.indexOf(m.id), 1); S.cash += m.c / 2; S.spent = Math.max(0, S.spent - m.c); sfx('buy'); return true;
+  }
   const [ck, ns] = k.split(':'), n = +ns, cat = CAT.find(c => c.k === ck), t = cat && Number.isInteger(n) && n > S.up[ck] ? cat.tiers[n] : null; // a line of gear: any step above the one owned
-  if (!t || S.cash < t.c || cat.req && !cat.req() || ck === 'land' && n !== S.up.land + 1) return false;
-  S.cash -= t.c; S.spent += t.c; S.up[ck] = n; sfx('buy'); applyUpgrades(); return true;
+  const c = t ? stepCost(cat, n) : 0; if (!t || S.cash < c || cat.req && !cat.req() || ck === 'land' && n !== S.up.land + 1) return false;
+  S.cash -= c; S.spent += c; S.up[ck] = n; sfx('buy'); applyUpgrades(); return true;
 }
 function showRetire() {
   const e = estate(), score = Math.round(e - RETIRE), best = bestScore();
@@ -2011,12 +2021,16 @@ function selfTest() {
     ok(got > 0.5 * YDV && got <= v.bl.cap + 1e-9 && h1 < h0 - 0.1 && v.bl.load.v === 0 && Math.abs(vol() - v0) < 0.02 && Math.abs(gold() - made) < 0.05, 'the blade of the mini excavator cuts a heap and carries it while F is held, and lays it out when F is let go: ' + (got / YDV).toFixed(1) + ' yd carried, the heap ' + (h0 - h1).toFixed(2) + ' m lower'); }
   // the books: lease, bank, catalog, freeze-up, save
   ok([1, 2, 3, 4, 12].map(leaseFor).join() === '300,400,500,650,5400' && creditFor(1) === 5000 && creditFor(12) === 27000, 'the lease starts at $300 and rises 30% a season; the bank lends $5,000 in season 1');
-  ok(CAT.reduce((a, c) => a + c.tiers.reduce((b, t) => b + (t.c || 0), 0), 0) + MACH.reduce((a, m) => a + m.c, 0) === 105250, 'one of everything in the catalog costs $105,250');
+  { // prices: to work up to the biggest model of a kind, selling each machine for the next, costs within 2% of what the ladder of upgrades did before machines were sold one by one
+    const was = { ex: 22800, dozer: 27400, truck: 8400 }, now = k => MACH.filter(m => m.kind === k).reduce((a, m, i, all) => a + (i < all.length - 1 ? m.c / 2 : m.c), 0);
+    ok(Object.keys(was).every(k => Math.abs(now(k) / was[k] - 1) < 0.02) && CAT.reduce((a, c) => a + c.tiers.reduce((b, t) => b + (t.c || 0), 0), 0) === 46650, 'working up to the biggest machine of a kind costs what it did: ' + Object.keys(was).map(k => money(now(k))).join(', ') + ', and all the gear costs $46,650'); }
   { // the catalog sells any machine at any time, and any number of them; a line of gear sells any step above the one owned; tracts go in their order
     const keep = [S.cash, S.spent, S.fleet.slice(), { ...S.up }]; S.cash = 50000; S.spent = 0;
     const two = buy('m:dozer2') && buy('m:dozer2') && VEHS.filter(q => q.mid === 'dozer2').length === 2 && !owns('truck'), step = buy('force:3') && S.up.force === 3 && !buy('force:1') && !buy('ripper:9');
     const land = !buy('land:2') && buy('land:1') && buy('land:2'), paid = 50000 - S.cash; S.cash = 1e6; while (buy('m:truck'));
-    ok(two && step && land && paid === S.spent - (S.fleet.length - 3) * 1900 && paid === 16000 + 4500 + 11000 && S.fleet.length === FLEET_MAX && !buy('m:tank') && !buy('crush:1'), 'the catalog sells two Big Dozers before any small one, the Heavy Rams before the Tiger Teeth, and no more than ' + FLEET_MAX + ' machines: ' + money(paid) + ' paid');
+    ok(two && step && land && paid === S.spent - (S.fleet.length - 3) * 1900 && paid === 19000 + 6900 + 11000 && S.fleet.length === FLEET_MAX && !buy('m:tank') && !buy('crush:1'), 'the catalog sells two Big Dozers before any small one, the Heavy Rams straight off for the price of all three steps, and no more than ' + FLEET_MAX + ' machines: ' + money(paid) + ' paid');
+    { const c1 = S.cash, sp1 = S.spent, sold = buy('s:truck'); // a machine sells back at half its price, and the outfit is worth the same after as before
+      ok(sold && S.cash === c1 + 950 && S.spent === sp1 - 1900 && S.fleet.length === FLEET_MAX - 1 && VEHS.length === FLEET_MAX - 1 && !buy('s:shovel') && !buy('s:nothing'), 'a Dump Truck sells back for half its price, and a machine that is not on the claim does not sell'); }
     [S.cash, S.spent, S.fleet] = keep; Object.assign(S.up, keep[3]); applyUpgrades(); }
   let drawn = true; try { updateHud(); openShop(false); hideModal(); S.mode = 'play'; } catch (e) { drawn = e.message; }
   S.spent = 1800; ok(drawn === true && Math.abs(estate() - (S.cash - S.loan + 900)) < 0.01, 'the HUD and the catalog draw, and the outfit counts at half of what was paid for it: ' + drawn);

@@ -127,7 +127,9 @@ The cutaway makes the ground between the camera and the miner, or the bucket, tr
 The catalog sells everything from the first day, in any order. It does not make you buy the small machine before the large one.
 
 - Machines: buy any model at any time, and as many of it as you want. A new machine does not replace an old one. The claim holds eight machines.
-- Gear: the prospecting tools, the bucket, the breakout force, the rock breaker, the ripper and the sluice each have steps. Buy any step above the one you own. You pay the price of that step only.
+- The catalog buys a machine back at half its price. The load of that machine stays on the ground.
+- A bigger model costs more than its size alone would ask. To work up to it through the smaller models, and sell each one back, costs about half of each smaller model more than to save up and buy it first.
+- Gear: the prospecting tools, the bucket, the breakout force, the rock breaker, the ripper and the sluice each have steps. Buy any step above the one you own. If you pass over steps, the price counts them.
 - Tracts are the exception. Lease them in their order along the valley.
 - A bucket, a breakout force or a rock breaker fits every excavator on the claim. A ripper fits every dozer.
 - There is no Pick & Spade and no Wheelbarrow. By hand you have a shovel and two buckets.
