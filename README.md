@@ -105,13 +105,14 @@ The controls differ in these ways:
 | Right mouse | Pour out what you carry | Excavator: dump. Dozer: raise the blade and spread the load. Truck: tip the bed. |
 | Q | Prospect the ground under you | Excavator: swap the bucket and the rock breaker. Dozer: ripper down or up. |
 | E | Pan what you carry, at any water. Get into a machine. | Get out |
+| F | Scoop up loose dirt | Mini excavator: hold to lower the blade |
 | H | With empty hands: hop between the sluice and the diggings | |
 | T | Move the sluice | |
 | P | Move the pump | |
 | Z / X | Turn the view | Turn the view |
 | C | Cutaway on or off | Cutaway on or off |
 
-F, R, B, Esc and the mouse wheel work as in the 2D game. There is no jump.
+R, B, Esc and the mouse wheel work as in the 2D game. There is no jump.
 
 T and P let you set the sluice or the pump down again. It follows the cursor. The mouse wheel turns it, a left click sets it down and a right click leaves it where it was. The game shows in red why a place will not do.
 
@@ -120,6 +121,18 @@ Water and gravel run down the sluice over its riffles while the plant washes, an
 The machines and the miner are drawn from the glTF models in `iso/models/`. The browser loads those files only from a web server. Opened as a file, the game draws them from boxes instead. To rebuild the models, run `blender -b --python iso/models/build.py`.
 
 The cutaway makes the ground between the camera and the miner, or the bucket, transparent. It lets you see into a pit.
+
+### The catalog and the machines
+
+The catalog sells everything from the first day, in any order. It does not make you buy the small machine before the large one.
+
+- Machines: buy any model at any time, and as many of it as you want. A new machine does not replace an old one. The claim holds eight machines.
+- Gear: the prospecting tools, the bucket, the breakout force, the rock breaker, the ripper and the sluice each have steps. Buy any step above the one you own. You pay the price of that step only.
+- Tracts are the exception. Lease them in their order along the valley.
+- A bucket, a breakout force or a rock breaker fits every excavator on the claim. A ripper fits every dozer.
+- There is no Pick & Spade and no Wheelbarrow. By hand you have a shovel and two buckets.
+- The first machine is the Mini Excavator. It has a boom and a bucket, and a small blade ahead of its tracks. Hold F to lower the blade. Going forward, it cuts what stands above the tracks and carries 3 yards. Release F and the blade lays the load out. Push the load up to the hopper and it goes in.
+- The worth of the outfit counts half of all that you paid into the catalog.
 
 ### Water
 
