@@ -101,20 +101,21 @@ The controls differ in these ways:
 |---|---|---|
 | W A S D | Walk, relative to the view | W and S drive, A and D turn. A truck steers only while it rolls. |
 | Mouse | Aim | Excavator: the bucket goes to it |
-| Left mouse | Dig | Excavator: dig, or hammer with the breaker. Dozer: drop the blade to cut. Truck: tip the bed. |
-| Right mouse | Pour out what you carry | Excavator: dump. Dozer: raise the blade and spread the load. Truck: tip the bed. |
+| Left mouse | Dig | Excavator: dig, or hammer with the breaker. Dozer: drop the blade to cut. Truck: tip the bed. Loader: lower the bucket. Monitor: throw the jet. Dredge: run the buckets. |
+| Right mouse | Pour out what you carry | Excavator: dump. Dozer: raise the blade and spread the load. Truck: tip the bed. Loader: lift the bucket and tip it. |
 | Q | Prospect the ground under you | Excavator: swap the bucket and the rock breaker. Dozer: ripper down or up. |
 | E | Pan what you carry, at any water. Get into a machine. | Get out |
 | F | Scoop up loose dirt | Mini excavator: hold to lower the blade |
 | H | With empty hands: hop between the sluice and the diggings | |
 | T | Move the sluice | |
 | P | Move the pump | |
+| V | Set down a conveyor belt that is not yet set, or else move the belt whose bin is nearest | |
 | Z / X | Turn the view | Turn the view |
 | C | Cutaway on or off | Cutaway on or off |
 
 R, B, Esc and the mouse wheel work as in the 2D game. There is no jump.
 
-T and P let you set the sluice or the pump down again. It follows the cursor. The mouse wheel turns it, a left click sets it down and a right click leaves it where it was. The game shows in red why a place will not do.
+T, P and V let you set the sluice, the pump or a belt down again. It follows the cursor. The mouse wheel turns it, a left click sets it down and a right click leaves it where it was. The game shows in red why a place will not do.
 
 Water and gravel run down the sluice over its riffles while the plant washes, and flakes of gold gather behind the riffles as the poke fills. The ground has a drawn pattern for each kind: grass, topsoil, gravel, clay, bedrock, frozen muck and quartz. The sun stands low in the west. The ground, the machines and the loose dirt cast shadows, pits and the feet of banks are darker, and the models have an ink outline.
 
@@ -135,6 +136,16 @@ The catalog sells everything from the first day, in any order. It does not make 
 - There is no Pick & Spade and no Wheelbarrow. By hand you have a shovel and two buckets.
 - The first machine is the Mini Excavator. It has a boom and a bucket, and a small blade ahead of its tracks. Hold F to lower the blade. Going forward, it cuts what stands above the tracks and carries 3 yards. Release F and the blade lays the load out. Push the load up to the hopper and it goes in.
 - The worth of the outfit counts half of all that you paid into the catalog.
+
+### Loaders, belts, the monitor, the dredge and the trommel
+
+Five more ways to move and wash dirt. All are on sale from the first day.
+
+- Wheel Loader ($4,200, 14 yards) and Quarry Loader ($9,800, 28 yards). A loader bucket takes only loose dirt: heaps, tailings, rubble and ground that a ripper or a breaker has been through. It does not cut standing ground. Hold left click to lower the bucket and drive into the heap. Hold right click to lift it and tip it out, over a truck bed, the bin of a belt or the hopper. A loader is fast on its wheels and steers like a truck.
+- Conveyor Belt ($1,500 each, four at most). A belt is 12 m long and has a bin at its tail. It carries 2 yards a second from the bin to its head. Dirt goes into the bin from a shovel, a blade, a bucket or a truck. Under the head, the belt feeds the hopper or the bin of the next belt. Over open ground it makes a heap. Press V to move a belt, the same way as the sluice. A belt does not climb steeper than 1 in 3 and does not go off your ground.
+- Hydraulic Monitor ($2,600). A nozzle on skids. It draws water from within 8 m of itself. Hold left click and the jet washes down the bank that the cursor is on. The mud runs downhill with the water. Where the run ends in the hopper or the bin of a belt, the mud goes in. Where it ends on open ground, the mud stays there, and in the creek the creek takes it. Dig the ditch first. The jet takes soil, gravel and loose dirt, and hardpan slowly. It does not cut frozen muck or rock.
+- Bucket-Line Dredge ($18,000). It floats, and it goes only where 30 cm of water lies under its bow. The creek is shallower than that, so the dredge digs its own pond: hold left click and the buckets dig ahead of the bow, as deep as 4 m under the water. The water follows them down and the hull follows the water. The plant on board washes 3 yards a second. The gold goes to the poke. The tailings go off the stern. The dredge needs no trucks and no sluice, but it mines only where it can float.
+- Trommel ($9,000). The third step of the wash plant. The drum takes 3.5 yards a second and screens the rock off. Rock does not slow it. The rock rolls out of the end of the drum unwashed and heaps beside the plant, with the gold that is in it. A Jaw Crusher ahead of the drum washes that rock instead.
 
 ### The ground and its parcels
 
