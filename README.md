@@ -182,12 +182,26 @@ Up to four miners can work one claim together. One browser is the host and runs 
 
 The server gives the files of the game to any computer that can reach its port. Stop it with Ctrl+C when you are done.
 
+A host can also start a co-op game from inside a game alone. Press Esc, give the room a name or leave it blank, and choose **Invite miners**. Esc then shows the join link, with a button that copies it.
+
+#### On Cloudflare
+
+The same game runs on Cloudflare Workers, so miners can join across the internet. `worker.js` does the job of `iso/serve.js`, with one Durable Object to each room, and the files of the game are served as static assets.
+
+1. Install Node 22 or later. Wrangler needs it.
+2. Log in once: `npx wrangler login`. In CI, set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in place of the login.
+3. Deploy: `npx wrangler deploy`. To try it on your own computer first: `npx wrangler dev`.
+
+The host opens `/iso/?host` at the address Wrangler prints, or `/iso/?host&room=name` to choose the room. Each room is its own game.
+
+The corner of the screen shows the build that is running. In co-op it also shows the ping to the host and back, and how far behind the host a guest draws the claim to keep it smooth. Each guest sets that delay for itself from how evenly the host's records arrive.
+
 - The cash, the gold, the equipment and the season belong to all the miners together. Any miner can buy from the catalog and deal with the bank.
 - A machine takes one driver.
 - Only the host starts a season, ends one early and retires. Only the host has the save.
 - While guests are on the claim, the clock runs on when the host opens the catalog or the help page.
 - A guest who leaves sets down what they carry. If the host leaves, the game ends for the guests.
-- A guest's own miner answers a moment late, because the host moves it. This is made for one house network, not for the internet.
+- A guest's own miner answers a moment late, because the host moves it, and later still across the internet.
 
 ### Other differences from the 2D game
 
@@ -211,6 +225,7 @@ The server gives the files of the game to any computer that can reach its port. 
 | `spec/` | The design of the game in plain language. Start at `spec/README.md`. |
 | `iso/index.html`, `iso/game.js` | The isometric build: its page and the whole game |
 | `iso/serve.js` | The co-op server. It serves the game and passes messages between the host and the guests. |
+| `worker.js`, `wrangler.toml`, `.assetsignore` | The co-op server on Cloudflare Workers, and what it serves |
 | `iso/models/` | Machine models as glTF files, one a machine. `build.py` builds them in Blender. |
 | `iso/spike.js` | The first 3D experiment: earth and one excavator. No page loads it now. |
 | `vendor/rapier3d.js` | The Rapier 3D physics engine, for the isometric build. Same licence. |

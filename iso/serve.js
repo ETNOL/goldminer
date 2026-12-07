@@ -31,7 +31,7 @@ const text = (o, pre = '') => frame(1, Buffer.from(pre + JSON.stringify(o)));
 const put = (sock, buf) => { if (sock.writableLength > MAX * 4) sock.destroy(); else sock.write(buf); }; // a browser too slow to keep up is dropped, not waited for
 
 server.on('upgrade', (req, sock) => {
-  const key = req.headers['sec-websocket-key'], isHost = req.url === '/ws?host'; if (!key || !req.url.startsWith('/ws?')) { sock.destroy(); return; }
+  const key = req.headers['sec-websocket-key'], q = new URL(req.url, 'http://x'), isHost = q.searchParams.has('host'); if (!key || q.pathname !== '/ws') { sock.destroy(); return; } // ?room= is for worker.js; one server here is one game
   sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64') + '\r\n\r\n');
   sock.setNoDelay(true); sock.on('error', () => {}); sock.on('end', () => sock.destroy()); // a browser that goes without a word is gone all the same
   const id = isHost ? 0 : [1, 2, 3].find(n => !guests[n]), why = isHost ? host && 'This server already has a host.' : !host ? 'No one hosts a game here yet.' : !id && 'The claim is full: four miners work it.';

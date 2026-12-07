@@ -1,0 +1,19 @@
+# Paystreak on Cloudflare Workers. Deploy: npx wrangler deploy. Try it on this machine first: npx wrangler dev
+name = "paystreak"
+main = "worker.js"
+compatibility_date = "2026-08-01"
+
+# The whole repo is served as static files; .assetsignore keeps out what is not the game.
+[assets]
+directory = "."
+
+[version_metadata]
+binding = "VER"
+
+[[durable_objects.bindings]]
+name = "CLAIM"
+class_name = "Claim"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Claim"]
