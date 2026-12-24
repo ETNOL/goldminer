@@ -44,16 +44,18 @@ const MU = +QS.get('mu') || 0.4; // friction of loose dirt: sets how steep a hea
 const CUT_R = 2.4; // how far around the bucket, the machine or the miner, on the screen, ground that hides them is drawn see-through
 
 // ---------- audio (all synthesized)
-let AC = null, master = null, engine = null, noiseBuf = null;
+const LOUD_KEY = 'paystreak-iso-loud'; let AC = null, master = null, engine = null, noiseBuf = null, bird = 0, loud = 0.5; try { const k = localStorage.getItem(LOUD_KEY); if (k !== null) loud = clamp(+k || 0, 0, 1); } catch (e) {}
+function setLoud(k) { loud = k; if (master) master.gain.value = k; try { localStorage.setItem(LOUD_KEY, k); } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (AC) document.hidden ? AC.suspend() : AC.resume(); }); // no engine drones on behind another tab
 function audioInit() {
   if (AC) return;
   try { AC = new (globalThis.AudioContext || globalThis.webkitAudioContext)(); } catch (e) { return; }
-  master = AC.createGain(); master.gain.value = 0.5; master.connect(AC.destination);
+  master = AC.createGain(); master.gain.value = loud; master.connect(AC.destination);
   noiseBuf = AC.createBuffer(1, AC.sampleRate * 3, AC.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   const on = (srcs, type, fq, q) => { const f = AC.createBiquadFilter(), g = AC.createGain(); f.type = type; f.frequency.value = fq; f.Q.value = q; g.gain.value = 0; for (const s of srcs) { s.connect(f); s.start(); } f.connect(g); g.connect(master); return g.gain; };
   const osc = type => { const o = AC.createOscillator(); o.type = type; o.frequency.value = 40; return o; }, hiss = () => { const s = AC.createBufferSource(); s.buffer = noiseBuf; s.loop = true; return s; };
-  engine = { v: [0, 1, 2].map(() => { const o = osc('sawtooth'), b = osc('square'); return { o, b, g: on([o, b], 'lowpass', 240, 1) }; }), dirt: on([hiss()], 'bandpass', 240, 0.7), rush: on([hiss()], 'bandpass', 850, 0.4), wash: 0, n: 0 };
+  engine = { v: [0, 1, 2].map(() => { const o = osc('sawtooth'), b = osc('square'); return { o, b, g: on([o, b], 'lowpass', 240, 1) }; }), dirt: on([hiss()], 'bandpass', 240, 0.7), rush: on([hiss()], 'bandpass', 850, 0.4), rolls: on([hiss(), osc('square')], 'lowpass', 130, 2), wind: on([hiss()], 'bandpass', 380, 1.2), wash: 0, n: 0 };
 }
 // What sounds all the while, louder the nearer it is: the engines of the three nearest machines at work, dirt sliding before a blade, and water that runs. Each screen hears for itself.
 function tickVoices() {
@@ -65,7 +67,9 @@ function tickVoices() {
     engine.n = 12; let w = 0; const cx = Math.round(C.x / CS), cz = Math.round(C.z / CS), R = 64; for (let ix = Math.max(0, cx - R); ix <= Math.min(NX, cx + R); ix += 2) for (let iz = Math.max(wlo[ix], cz - R); iz <= Math.min(whi[ix], cz + R); iz += 2) { const i = vi(ix, iz), g = Math.abs(wrun[2 * i]) + Math.abs(wrun[2 * i + 1]); if (g > 2 && wat[i] > 0) w += (g / 381) ** 1.5 * near(ix * CS, iz * CS); }
     for (const v of VEHS) if (v.jet) w += 6 * near(v.x, v.z); engine.wash = w;
   }
-  set(engine.rush, S.mode === 'play' ? 0.45 * engine.wash / (engine.wash + 18) + 0.2 * stormK() : 0);
+  const on = S.mode === 'play'; set(engine.rush, on ? 0.45 * engine.wash / (engine.wash + 18) + 0.2 * stormK() : 0);
+  set(engine.rolls, on && washing ? 0.09 * near(SL.x, SL.z) : 0); set(engine.wind, on ? (0.3 * leafK[1] + 0.12 * stormK()) * (0.55 + 0.3 * Math.sin(S.time * 0.8) + 0.15 * Math.sin(S.time * 2.1)) : 0); // the feed rolls while dirt goes through them, and wind in the snow
+  if (on && t > bird) { bird = t + 4 + rand(10); if (leafK[0] < 0.6 && stormK() < 0.1) { const f = 2300 + rand(1500), k = 0.75 + rand(0.6), n = 2 + (rand(3) | 0); for (let i = 0; i < n; i++) tone(f * (1 + rand(0.08)), 0.07 + rand(0.05), 'sine', 0.022, k, i * 0.12); } } // a bird, until the leaves turn
 }
 function tone(freq, dur = 0.1, type = 'sine', vol = 0.15, slide = 0, delay = 0) {
   if (!AC) return;
@@ -109,7 +113,7 @@ function sfx(n, a, gap = 0) { const now = performance.now(); if (gap && now - (P
 const S = {
   seed: QS.has('seed') ? +QS.get('seed') : (Math.random() * 1e9) | 0, season: 1, cash: 0, mode: 'title', deed: false, sandbox: false,
   up: { discover: 0, bucket: 0, force: 0, breaker: 0, ripper: 0, powder: 0, crush: 0, sluice: 0, pump: 0, belt: 0 }, fleet: [], spent: 0, land: [], offers: [],
-  gold: 0, tail: 0, wash: 0, pay: 0, t: SEASON_LEN, price: OZ, flags: [], det: 0, time: 0, loan: 0, int: 0, intN: 0, wages: 0, job: null, jobN: 0, jobT: 30, ducks: [],
+  gold: 0, tail: 0, wash: 0, pay: 0, t: SEASON_LEN, price: OZ, flags: [], det: 0, time: 0, loan: 0, int: 0, intN: 0, wages: 0, job: null, jobN: 0, jobT: 30, ducks: [], built: [], adv: 0,
   stats: { dug: 0, panned: 0, samples: 0, career: 0 }, tips: {}, step: 0,
 };
 // The valley is of six kinds of ground, in zones. sp, sr: how rich the shallow pay of a kind is and how wide it lies. dp: its deep pay. rate: its asking price, dollars a square metre.
@@ -146,7 +150,7 @@ const saleMult = () => S.price / OZ;
 // LY: the top layer of a column and the one under it, four numbers each: height, gold, height of rock, height of gravel. fill, fgold, frock and fgrav count all the layers, so the bottom one is what they hold over these two.
 // skin: what the top CRUST of the loose ground is taken for, as an index into SKINS: dirt, gravel or rubble.
 const NV = VX * VZ, F32 = () => new Float32Array(NV);
-const orig = F32(), base = F32(), fill = F32(), hgt = F32(), rock = F32(), dG = F32(), dB = F32(), dF = F32(), rich = F32(), pay = F32(), fgold = F32(), frock = F32(), gsurf = F32(), kind = new Uint8Array(NV), geo = new Uint8Array(NV), own = new Uint8Array(NV), tint = new Uint8Array(NV), trod = new Uint8Array(NV), damp = new Uint8Array(NV), fgrav = F32(), LY = new Float32Array(NV * 8), skin = new Uint8Array(NV), CRUST = 0.05, SKINS = [T_FILL, T_GRAV, T_RUBBLE];
+const orig = F32(), base = F32(), fill = F32(), hgt = F32(), rock = F32(), dG = F32(), dB = F32(), dF = F32(), rich = F32(), pay = F32(), fgold = F32(), frock = F32(), gsurf = F32(), kind = new Uint8Array(NV), geo = new Uint8Array(NV), own = new Uint8Array(NV), tint = new Uint8Array(NV), pub = new Uint8Array(NV), stays = F32(), trod = new Uint8Array(NV), damp = new Uint8Array(NV), fgrav = F32(), LY = new Float32Array(NV * 8), skin = new Uint8Array(NV), CRUST = 0.05, SKINS = [T_FILL, T_GRAV, T_RUBBLE];
 const vi = (ix, iz) => ix * VZ + iz, setH = i => { hgt[i] = base[i] + fill[i]; };
 const LENS = [], G = { virgin: 0, creek: 0, creekV: 0, sold: 0 }; // G: gold taken out of undug ground so far, gold and volume lost to the creek
 function hash(a, b, k) { let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(k + 1, 2147483647) + S.seed) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
@@ -289,7 +293,7 @@ function tickTrees() { // every screen fells its own
     }
     if (!TREES.fresh && (beat + k) % 6) continue;
     let by = null; for (const v of VEHS) { const dx = t.x - v.x, dz = t.z - v.z, c = Math.cos(v.yaw), s = Math.sin(v.yaw), a = dx * c + dz * s, b = dz * c - dx * s; if (Math.abs(b) < v.hw + 0.25 && a > -v.hl && a < v.hl + (v.kind === 'dozer' ? 1.1 : 0.4)) { by = v; break; } }
-    if (!by && rooted(t)) continue;
+    if (!by && rooted(t) && !inside(t.x, t.z, 0.6) && !pub[nearI(t.x, t.z)]) continue; // the county clears its ground
     if (TREES.fresh) { t.t = 9; continue; }
     if (by) { t.a = by.yaw + (by.moved < 0 ? Math.PI : 0) + rand(-0.4, 0.4); trod[nearI(t.x, t.z)] ||= 1; sfx('crunch', null, 80); }
     t.t = 0.01; t.w = by ? 1 + 0.3 * Math.abs(by.moved || 0) : 0.3; t.end = clamp(Math.PI / 2 - Math.atan2(groundAt(t.x + Math.cos(t.a) * t.h, t.z + Math.sin(t.a) * t.h) - groundAt(t.x, t.z), t.h), 0.8, 2.4); // it comes down along the ground it falls on
@@ -373,11 +377,12 @@ function tickStones() {
   });
 }
 // What a machine that moves at sp would meet: 0 for nothing, up to 1 for a boulder it can shove, over 1 for one that stops it.
+let stoneLat = 0; // how far off its middle the machine meets the boulder that stopped it, from -1 to 1, + to its right
 function stoneAt(v, x, z, yaw, sp) {
   let m = 0; const c = Math.cos(yaw), s = Math.sin(yaw);
   for (const q of STONES) {
     if (!q.r || q.held || Math.abs(q.x - x) + Math.abs(q.z - z) > 12) continue; const dx = q.x - x, dz = q.z - z, a = (dx * c + dz * s) * Math.sign(sp);
-    if (a > 0 && a < v.hl + (sp > 0 && NOSE[v.kind] || 0) + 0.12 + 1.25 * q.r && Math.abs(dz * c - dx * s) < v.hw + 0.2 + 0.7 * q.r && Math.abs(q.y - v.y) < 0.9 * v.s + 0.5 * q.r) m = Math.max(m, q.r / (SHOVE[v.kind] || 0.4) / v.s);
+    if (a > 0 && a < v.hl + (sp > 0 && NOSE[v.kind] || 0) + 0.12 + 1.25 * q.r && Math.abs(dz * c - dx * s) < v.hw + 0.2 + 0.7 * q.r && Math.abs(q.y - v.y) < 0.9 * v.s + 0.5 * q.r) { const w = q.r / (SHOVE[v.kind] || 0.4) / v.s; if (w > m) { m = w; stoneLat = (dz * c - dx * s) / (v.hw + 0.2 + 0.7 * q.r); } }
   }
   return m;
 }
@@ -450,6 +455,7 @@ function deposit(x, z, vol, g = 0, rk = 0, gv = 0) { // rk, gv: the share of it 
 }
 // Take a height off the top of column i: hf of fill, layer by layer, then hv of undug ground. Returns what came away as [volume, gold, rock volume, gravel volume].
 function takeTop(i, hf, hv) {
+  if (pub[i]) { const up = clamp(hgt[i] - stays[i], 0, fill[i]); if (hf + hv > up + 0.02) countySays(i); hf = Math.min(hf, up); hv = 0; } // of the county's ground nothing comes off but what was spilled on it
   let g = 0, rk = 0, gv = 0; if (hf + hv > 0.005) trod[i] = 0; // dug up, or buried, it is no road any more
   if (hf > 0) {
     const o = i * 8;
@@ -510,7 +516,7 @@ function slump(budget = 12000, live) { // live: slabs hold and let go. Without i
       const jx = ix + NBX[k], jz = iz + NBZ[k]; if (jx < 0 || jz < 0 || jx > NX || jz > NZ) continue;
       const j = vi(jx, jz), loose = fill[i] > 1e-3, over = hgt[i] - hgt[j] - (k < 4 ? CS : CS * Math.SQRT2) * (loose ? STAND[SKINS[skin[i]]] * (skin[i] ? 1 : 1 - WETS * damp[i] / 255) * (heavy[i] === 1 ? 1 - PRESS * (1 - trod[i] / 255) : 1) : steep(i, live));
       if (over <= 1e-3) continue; if (wall[j]) { leans.push(i); continue; }
-      let amt = Math.min(over / 2, loose ? fill[i] : base[i] - rock[i]); if (amt <= 0) continue;
+      let amt = Math.min(over / 2, loose ? fill[i] : base[i] - rock[i], pub[i] ? hgt[i] - stays[i] : 9); if (amt <= 0) continue;
       if (live && !loose) { amt = weaken(i) ? Math.min(amt, SLIDE - slid[i]) : 0; if (amt < 1e-4) { leans.push(i); continue; } slid[i] += amt; slidV += amt * CELL; for (let q = 0; q < 8; q++) { const a = ix + NBX[q], b = iz + NBZ[q]; if (a >= 0 && b >= 0 && a <= NX && b <= NZ) weaken(vi(a, b)); } }
       const [v, g, r, s] = loose ? takeTop(i, amt, 0) : takeTop(i, 0, amt);
       lay(jx, jz, v / CELL, g, r / CELL, s / CELL); touch(ix, iz);
@@ -726,7 +732,7 @@ function levelUnder(v) {
 }
 const soilAt = i => typeAt(i, depthOf(i) + 1e-3) === T_SOIL ? Math.max(0, Math.min(base[i] - rock[i], 0.5 - depthOf(i))) : 0; // how much topsoil is left on a column, undug
 // How soft a column is, 0 to 1: soil or loose dirt is mud under water, and after it as far as it is still damp. Packed ground holds up better. Gravel, hardpan and rock stay firm.
-const mud = i => { const w = wat[i] >= 0.03 ? 1 : damp[i] / 255; return w > 0 && (fill[i] > 0.02 ? !skin[i] : typeAt(i, depthOf(i) + 1e-3) === T_SOIL) ? w * (1 - 0.5 * trod[i] / 255) : 0; };
+const mud = i => { if (pub[i]) return 0; const w = wat[i] >= 0.03 ? 1 : damp[i] / 255; return w > 0 && (fill[i] > 0.02 ? !skin[i] : typeAt(i, depthOf(i) + 1e-3) === T_SOIL) ? w * (1 - 0.5 * trod[i] / 255) : 0; };
 // Under its wheels or its tracks a machine packs firm ground, a little each pass, and that makes a road of the way it goes. Mud gives instead: it squeezes out to the side and leaves a rut,
 // deeper under wheels, a big frame and a load. About seven passes of a truck make a road, or three over loose gravel, and gravel stays a road when it is wet. Rubble is firm and too rough to pack. RUT: how deep a rut gets under wheels, m.
 const RUT = 0.14;
@@ -778,8 +784,20 @@ function overlap(v, x, z, yaw, o) {
 }
 const WADE = 0.45; // the share of a machine's own speed that the water under it takes on
 function wade(v) { const vx = Math.cos(v.yaw) * v.moved * WADE * DT / WFLOW / CS, vz = Math.sin(v.yaw) * v.moved * WADE * DT / WFLOW / CS; under(v, -v.hl, v.hl, v.hw, i => { const w = Math.min(1, wat[i]); if (w > 0.06) { wqx[i] += (vx * w - wqx[i]) * 0.3; wqz[i] += (vz * w - wqz[i]) * 0.3; } }); } // it throws a bow wave and drags a wake
-const bump = (v, x, z, yaw) => VEHS.find(o => { const d = o === v ? 0 : overlap(v, x, z, yaw, o); return d > 0 && d > overlap(v, v.x, v.z, v.yaw, o) + 1e-6; });
+const bump = (v, x, z, yaw) => VEHS.find(o => { const d = o === v ? 0 : overlap(v, x, z, yaw, o); return d > 0 && d > overlap(v, v.x, v.z, v.yaw, o) + 1e-6; }) || S.built.find(o => o.hl && overlap(v, x, z, yaw, o) > overlap(v, v.x, v.z, v.yaw, o) + 1e-6);
 const jolt = (v, k) => { const a = v.cab === undefined ? 0 : v.cab - v.yaw; v.rock = (v.rock || 0) + k * Math.cos(a); v.sway = (v.sway || 0) + k * Math.sin(a); }; // a knock at the working end lifts that end
+// How far off the middle of v machine o stands ahead of it, from -1 to 1, + to its right: the middle of the part of its front that o covers.
+function sideOf(v, o, sp) {
+  const c = Math.cos(v.yaw), s = Math.sin(v.yaw), oc = Math.cos(o.yaw), os = Math.sin(o.yaw), dx = o.x - v.x, dz = o.z - v.z; if ((dx * c + dz * s) * sp <= 0) return 0;
+  const w = Math.abs(oc * s - os * c) * o.hl + Math.abs(oc * c + os * s) * o.hw, at = dz * c - dx * s; return (Math.max(at - w, -v.hw) + Math.min(at + w, v.hw)) / 2 / v.hw;
+}
+// Caught by a corner only, a machine scrapes past: pushed aside, turned a little and held back a touch, so the corner that swings forward has room.
+function scrape(v, side, sp) {
+  if (Math.abs(side) < 0.45) return false;
+  const g = Math.sign(side), q = Math.abs(sp) * DT, b = 0.2 * sp * DT, x = v.x + Math.sin(v.yaw) * g * 0.5 * q - Math.cos(v.yaw) * b, z = v.z - Math.cos(v.yaw) * g * 0.5 * q - Math.sin(v.yaw) * b, a = v.yaw - g * Math.sign(sp) * 0.3 * q / v.hl, r = HOP_R + v.hl - 1.2;
+  if (bump(v, x, z, a) || inHop(x, z, r) && !inHop(v.x, v.z, r) || x < 1 + v.hl || x > LX - 1 - v.hl || z < 1.2 + v.hw || z > LZ - 1.2 - v.hw || tilt(pose(x, z, a, v.hl, v.hw)) >= MAXT) return false;
+  v.x = x; v.z = z; if (v.cab !== undefined) v.cab += a - v.yaw; v.yaw = a; v.moved = 0.3 * sp; v.go *= 0.96; sfx('crunch', 0, 260); return true;
+}
 function drive(v, thr0, trn0) {
   const brisk = 1 / (1 + 0.8 * (v.load.v / v.cap || 0)), near = (a, b, up, down) => a + clamp(b - a, -DT * (a * b < 0 || Math.abs(b) < Math.abs(a) ? down : up), DT * (a * b < 0 || Math.abs(b) < Math.abs(a) ? down : up));
   const go0 = v.go || 0, y0 = v.y, w0 = v.yaw; v.sw = near(v.sw || 0, trn0, 5 * brisk, 8); const trn = Math.abs(v.sw) < 0.01 ? 0 : v.sw; v.go = near(v.go || 0, v.spd * thr0, 2 * v.spd * brisk, v.steer ? 4 * v.spd * brisk : 5 * v.spd); if (!thr0 && Math.abs(v.go) < 0.02 * v.spd) v.go = 0; const thr = v.go / v.spd;
@@ -796,10 +814,11 @@ function drive(v, thr0, trn0) {
 
       const nx = to ? to.x : clamp(v.x + m * Math.cos(yaw) * sp * DT, 1 + v.hl, LX - 1 - v.hl), nz = to ? to.z : clamp(v.z + m * Math.sin(yaw) * sp * DT, 1.2 + v.hw, LZ - 1.2 - v.hw), p = pose(nx, nz, yaw, v.hl, v.hw);
       { const r = HOP_R + v.hl - 1.2; if (inHop(nx, nz, r) && !inHop(v.x, v.z, r)) continue; } // the hopper stands in the way: a machine gets its tail or its blade over it, and no further
-      if (!to) { const o = bump(v, nx, nz, yaw); if (o) { if (Math.abs(sp) > 0.8 && m) { sfx('slam', 0, 600); v.rock = -0.35 * Math.sign(sp); } v.go *= 0.5; continue; } const w = m && stoneAt(v, nx, nz, yaw, sp); if (w > 1) { if (Math.abs(sp) > 0.8) { sfx('slam', 0, 600); v.rock = -0.35 * Math.sign(sp); tipOnce('stonebig', '<b>That boulder is too heavy to shove.</b> A dozer moves nearly all of them. A <b>Rock Breaker</b> or a powder charge splits it, and it rolls into a hole dug beside it.'); } v.go *= 0.5; continue; } if (w) v.go *= 1 - 0.07 * w * w; }
+      if (!to) { const o = bump(v, nx, nz, yaw); if (o) { if (m && scrape(v, sideOf(v, o, sp), sp)) { went = true; break; } if (Math.abs(sp) > 0.8 && m) { sfx('slam', 0, 600); v.rock = -0.35 * Math.sign(sp); } v.go *= 0.5; continue; } const w = m && stoneAt(v, nx, nz, yaw, sp); if (w > 1 && scrape(v, stoneLat, sp)) { went = true; break; }
+      if (w > 1) { if (Math.abs(sp) > 0.8) { sfx('slam', 0, 600); v.rock = -0.35 * Math.sign(sp); tipOnce('stonebig', '<b>That boulder is too heavy to shove.</b> A dozer moves nearly all of them. A <b>Rock Breaker</b> or a powder charge splits it, and it rolls into a hole dug beside it.'); } v.go *= 0.5; continue; } if (w) v.go *= 1 - 0.07 * w * w; }
       if (tilt(p) < MAXT || tilt(p) <= tilt(now)) { v.moved = m * sp * (to ? to.far : 1); if (to) { v.crew.e = to.e; if (to.ext >= 0) v.crew.ext = to.ext; } v.x = nx; v.z = nz; if (v.cab !== undefined) v.cab += yaw - v.yaw; v.yaw = yaw; went = true; break; }
     }
-    if (went) { packUnder(v); if (Math.abs(v.moved) > 2 && beat % (v.steer ? 3 : 7) === 0 && dusty(v.x, v.z)) { const a = -v.hl * Math.sign(v.moved), b = v.hw * (beat % 2 ? 1 : -1); dust(v.x + Math.cos(v.yaw) * a - Math.sin(v.yaw) * b, v.y + 0.15, v.z + Math.sin(v.yaw) * a + Math.cos(v.yaw) * b, 0.12 * v.s); } if (v.moved && wat[nearI(v.x, v.z)] > 0.06) wade(v); if (v.moved && wat[nearI(v.x, v.z)] > 0.03 && parts.length < 300) puff(v.x + rand(-v.hl, v.hl), v.y + 0.15, v.z + rand(-v.hw, v.hw), 1, WATERC, 1.6, 0.35); } else v.blocked = true;
+    if (went) { packUnder(v); if (Math.abs(v.moved) > 2 && beat % (v.steer ? 3 : 7) === 0 && dusty(v.x, v.z)) { const a = -v.hl * Math.sign(v.moved), b = v.hw * (beat % 2 ? 1 : -1); dust(v.x + Math.cos(v.yaw) * a - Math.sin(v.yaw) * b, v.y + 0.15, v.z + Math.sin(v.yaw) * a + Math.cos(v.yaw) * b, 0.12 * v.s); } if (v.moved && wat[nearI(v.x, v.z)] > 0.06) wade(v); if (v.moved && wat[nearI(v.x, v.z)] > 0.03 && parts.length < 300) puff(v.x + rand(-v.hl, v.hl), v.y + 0.15, v.z + rand(-v.hw, v.hw), 1, WATERC, 1.6, 0.35); } else { v.blocked = true; v.go *= 0.5; } // held at an edge or a wall, it has no way on it when it comes free
   }
   v.jam = clamp((v.jam || 0) + (v.blocked ? DT : -2 * DT), 0, 2); const p = pose(v.x, v.z, v.yaw, v.hl, v.hw); v.y += (p.y - v.y) * 0.25; v.pitch += (p.pitch - v.pitch) * 0.2; v.roll += (p.roll - v.roll) * 0.2;
   v.rock = (v.rock || 0) + (((v.go - go0) / DT / v.spd * 0.012 + (LADEN[v.kind] || 0) * v.load.v / v.cap + (v.tug || 0) * Math.cos(v.cab - v.yaw || 0) - (v.lean || 0)) * 150 - (v.rock || 0) * 9) * DT; v.lean = (v.lean || 0) + v.rock * DT; // it sits back on its springs as it gathers way and dips as it stops: only to look at
@@ -886,7 +905,7 @@ function exFrame(v) {
 }
 // G in an excavator or a dragline holds the floor of the hole: the bucket cuts no deeper than the ground under it now, or than the level of a county pad or cellar it stands over.
 function floorKey(v, x, z) {
-  v.gk = v.gk ? 0 : 1; v.gy = groundAt(x, z); sfx('beep', v.gk ? 540 : 360);
+  v.gk = v.gk ? 0 : 1; v.trim = 0; v.gy = groundAt(x, z); sfx('beep', v.gk ? 540 : 360);
   const j = S.job; if (v.gk && j && (j.k === 'pad' || j.k === 'cellar' || j.k === 'pond') && jobFar(j, { x, z }) < 1 && Math.abs(j.y - v.gy) < 4) { v.gy = j.y; floater(x, v.gy + 1.6, z, 'the bucket takes the level of the ' + j.k, '#8fc45a', 13); }
 }
 function gulp(v, x, y, z) { // loose dirt at the bucket goes into it
@@ -900,12 +919,12 @@ function heave(v, k, to, spd) {
 function tickEx(v, driven) {
   const C = driven ? inp.C : null, wantDig = driven && inp.dig, wantDump = driven && inp.dump;
   if (v.bl) { // F held, the blade comes down level with the tracks, to cut and push. Let go, it lifts over what it pushed.
-    v.bl.blade += clamp((driven && inp.f ? 0 : RAISE) - v.bl.blade, -1.5 * DT, 1.5 * DT); v.gear = 1; tickBlade(v, v.bl, driven); if (driven && inp.f) tipOnce('mini', '<b>Blade.</b> Hold <kbd>F</kbd> and the blade comes down level with the tracks: going forward it cuts what stands above them and pushes it ahead, about 3 yards at a time. Let go and it lifts over the pile. Push the pile up to the hopper and it goes in.');
+    v.bl.blade += clamp((driven && inp.f ? v.bl.rest || 0 : RAISE) - v.bl.blade, -1.5 * DT, 1.5 * DT); v.gear = 1; tickBlade(v, v.bl, driven); if (driven && inp.f) tipOnce('mini', '<b>Blade.</b> Hold <kbd>F</kbd> and the blade comes down level with the tracks: going forward it cuts what stands above them and pushes it ahead, about 3 yards at a time. Let go and it lifts over the pile. Push the pile up to the hopper and it goes in.');
   }
-  { const da = C ? Math.atan2(C.z - v.z, C.x - v.x) - v.cab : 0; v.cab += heave(v, 'cab', Math.atan2(Math.sin(da), Math.cos(da)), v.swing); }
+  const off = C ? angTo(v.cab, Math.atan2(C.z - v.z, C.x - v.x)) : 0; v.cab += heave(v, 'cab', off, v.swing);
   if (driven && edge.q && S.up.breaker) { v.tool = v.tool ? 0 : 1; sfx('beep', 520); tipOnce('hammer', '<b>Rock breaker.</b> Rest the tip on hard ground and hold <b>left click</b>: it shatters where it stands, and the bucket can scoop the rubble. <kbd>Q</kbd> swaps back to the bucket.'); }
-  const F = exFrame(v), ham = v.tool === 1, bite = ham ? 0.05 : BITE, at = q => q.r && !q.held && Math.hypot(q.x - F.tip[0], q.z - F.tip[2]) < q.r + 0.15, digging = wantDig && !v.held && (ham || v.load.v < v.cap - 1e-6), reach = v.L1 + v.L2, big = digging && STONES.find(at), under = big && ham ? big.y + 0.5 * big.r : groundAt(F.tip[0], F.tip[2]); // big: the boulder at the tip
-  if (driven && edge.g) floorKey(v, F.tip[0], F.tip[2]);
+  const F = exFrame(v), ham = v.tool === 1, bite = ham ? 0.05 : BITE, at = q => q.r && !q.held && Math.hypot(q.x - F.tip[0], q.z - F.tip[2]) < q.r + 0.15, digging = wantDig && !v.held && (ham || v.load.v < v.cap - 1e-6) && Math.abs(off) * v.d < (S.time - v.bit < 0.3 ? 2.5 : 1), reach = v.L1 + v.L2, big = digging && STONES.find(at), under = big && ham ? big.y + 0.5 * big.r : groundAt(F.tip[0], F.tip[2]); // big: the boulder at the tip. The bucket goes down only where the miner points: on a long swing it stays up, and does not fill with whatever lies on the way
+  if (driven && edge.g) floorKey(v, F.tip[0], F.tip[2]); if (driven && edge.wheel) trimKey(v);
   const floor = v.gk && !ham ? v.gy : -1e9;
   if (v.held && !v.held.r) v.held = null;
   let wd = clamp(C ? Math.hypot(C.x - F.piv[0], C.z - F.piv[2]) : v.d, 0.27 * reach, 0.97 * reach);
@@ -1016,7 +1035,7 @@ function spotFor(v) {
   const C = v.crew, drag = v.kind === 'drag', reach = drag ? DRAG.far : 0.93 * (v.L1 + v.L2); let b = null; C.wet = 0; // a dragline drops its bucket there and pulls it in, so it wants a few metres to pull through, and digs as deep as the ground goes, under water too
   for (const s of C.way) if (s[3] === 1) for (let ix = Math.ceil((s[0] - 1.25) / CS); ix <= (s[0] + 1.25) / CS; ix++) for (let iz = Math.ceil((s[1] - 1.25) / CS); iz <= (s[1] + 1.25) / CS; iz++) {
     if (ix + iz & 1 || ix < 1 || iz < 1 || ix >= NX || iz >= NZ) continue; const i = vi(ix, iz), d = Math.hypot(ix * CS - v.x, iz * CS - v.z);
-    if (!own[i] || C.bad.has(i) || d < (drag ? DRAG.near + 3 : v.hl + 0.8) || d > reach || !drag && (v.y - hgt[i] > 2.6 || wat[i] > FLOOD && ++C.wet) || v.gk && hgt[i] < v.gy + 0.05) continue; if (!b || hgt[i] > b.y) b = { i, x: ix * CS, z: iz * CS, y: hgt[i] };
+    if (!own[i] || pub[i] || C.bad.has(i) || d < (drag ? DRAG.near + 3 : v.hl + 0.8) || d > reach || !drag && (v.y - hgt[i] > 2.6 || wat[i] > FLOOD && ++C.wet) || v.gk && hgt[i] < v.gy + 0.05) continue; if (!b || hgt[i] > b.y) b = { i, x: ix * CS, z: iz * CS, y: hgt[i] };
   }
   return b;
 }
@@ -1025,6 +1044,7 @@ function workDig(v) { // what a hired digger does this tick: fill the bucket, sw
   if (C.m === 'dig') {
     if (v.held || v.load.v > 0.95 * v.cap || v.done && v.load.v > 0.6 * v.cap) { C.m = 'dump'; C.tm = 0; }
     else {
+      if (C.at && !drag && Math.abs(angTo(v.cab, Math.atan2(C.at.z - v.z, C.at.x - v.x))) * v.d > 1) C.tm = 0; // a spot is timed from where the arm gets there
       const none = C.at && v.load.v - C.had < 0.03 * v.cap; if (drag && v.down && !C.fell) C.tm = 0; C.fell = v.down; // a pull is timed from where the bucket lands
       if (!C.at || (drag ? v.done || C.tm > 14 || v.down && none && C.tm > 3 : C.tm > (v.stop ? 0.9 : 1.4))) {
         if (none) for (let a = drag ? -4 : 0; a <= (drag ? 4 : 0); a++) for (let b = drag ? -4 : 0; b <= (drag ? 4 : 0); b++) C.bad.add(C.at.i + a * VZ + b);
@@ -1035,7 +1055,7 @@ function workDig(v) { // what a hired digger does this tick: fill the bucket, sw
       C.m = 'dump'; C.tm = 0;
     }
   }
-  const t = D[4] ? VEHS.find(q => q.kind === 'truck' && !q.moved && Math.hypot(q.x - D[0], q.z - D[1]) < 3 && q.load.v < q.cap - BV) : null, hop = inHop(D[0], D[1]), ca = t && Math.cos(t.yaw), sa = t && Math.sin(t.yaw), a = t && clamp((v.x - t.x) * ca + (v.z - t.z) * sa, -0.65 * t.hl, 0.05 * t.hl), x = t ? t.x + a * ca : D[0], z = t ? t.z + a * sa : D[1]; I.C = { x, z }; // a: the part of the bed nearest to the digger
+  const t = D[4] ? VEHS.find(q => q.kind === 'truck' && !q.moved && (Math.hypot(q.x - D[0], q.z - D[1]) < 3 || !drag && Math.hypot(q.x - v.x, q.z - v.z) < BESIDE) && q.load.v < q.cap - BV) : null, hop = inHop(D[0], D[1]), ca = t && Math.cos(t.yaw), sa = t && Math.sin(t.yaw), a = t && clamp((v.x - t.x) * ca + (v.z - t.z) * sa, -0.65 * t.hl, 0.05 * t.hl), x = t ? t.x + a * ca : D[0], z = t ? t.z + a * sa : D[1]; I.C = { x, z }; // a: the part of the bed nearest to the digger
   if (D[4] && !t) { v.say = 'waiting for a truck'; C.tm = 0; return; }
   if (t && !C.over) { // did the last bucket land in the truck?
     if (C.tk === t && t.load.v >= C.t0) C.miss = t.load.v - C.t0 < 0.3 * C.b0 ? (C.miss || 0) + 1 : 0; C.over = 1; C.tk = t; C.t0 = t.load.v; C.b0 = v.load.v;
@@ -1054,8 +1074,8 @@ function watchDig(v) { // the driver learns where the bucket bites and where it 
   if (Math.hypot(v.x - W[0][0], v.z - W[0][1]) > 0.5) { C.way = [[v.x, v.z, v.yaw, 0, 0]]; return; }
   if (v.down && !C.fell) C.drop = p; C.fell = v.down; const at = drag ? C.drop : p; // of a pull with a dragline, the place where the bucket landed counts
   const under = q => q.kind === 'truck' && Math.abs((at[0] - q.x) * Math.cos(q.yaw) + (at[2] - q.z) * Math.sin(q.yaw)) < q.hl + 0.3 && Math.abs((at[2] - q.z) * Math.cos(q.yaw) - (at[0] - q.x) * Math.sin(q.yaw)) < q.hw + 0.3; // the button goes down while the bucket still swings off the truck: that is no place to dig, and nor is what the bucket brushes on its way to where the miner points
-  if (inp.dig && at && L > was + 1e-6 && !VEHS.some(under) && (drag || !inp.C || Math.hypot(at[0] - inp.C.x, at[2] - inp.C.z) < 1.2) && W.length < 60 && !W.some(q => q[3] === 1 && Math.hypot(q[0] - at[0], q[1] - at[2]) < 0.6)) W.push([at[0], at[2], 0, 1, 0]);
-  if (inp.dump && L < was - 1e-6) { const b = VEHS.some(q => q.kind === 'truck' && Math.hypot(q.x - p[0], q.z - p[2]) < 3); C.way = W.filter(q => q[3] !== 2).concat([[p[0], p[2], 0, 2, b ? 1 : 0]]); }
+  if (inp.dig && at && L > was + 1e-6 && !VEHS.some(under) && (drag || !inp.C || Math.hypot(at[0] - inp.C.x, at[2] - inp.C.z) < 1.2) && W.length < 60) { const a = drag || !inp.C ? at : [inp.C.x, 0, inp.C.z]; if (!W.some(q => q[3] === 1 && Math.hypot(q[0] - a[0], q[1] - a[2]) < 0.6)) W.push([a[0], a[2], 0, 1, 0]); } // where the miner points, which the bucket may reach a metre short of
+  if (inp.dump && L < was - 1e-6) { const b = VEHS.find(q => q.kind === 'truck' && Math.hypot(q.x - p[0], q.z - p[2]) < 4.5); if (b || !W.some(q => q[3] === 2 && q[4])) C.way = W.filter(q => q[3] !== 2).concat([b ? [b.x, b.z, 0, 2, 1] : [p[0], p[2], 0, 2, 0]]); } // a bucket emptied at a truck is meant for the truck, also when some of it falls beside, and what spills elsewhere after that does not count
 }
 function watch(v) { // the driver learns: a stop each quarter of a metre, at each turn, and wherever a button is pressed or let go
   if (DIGS[v.kind]) return watchDig(v);
@@ -1102,19 +1122,20 @@ function work(v) { // what the driver does this tick
 // ---------- county jobs: earthwork on your own ground that the county pays for the moment it is done. One stands on the claim at a time, its marks drawn on the ground. Leave it alone and nothing happens.
 // is: what a column of the job still wants: 1 cut, -1 fill, 2 pack, 0 nothing. pay: dollars, by the yards V to be moved or the square metres A to be covered.
 const JOBS = {
-  pad: { n: 'Level a pad', w: 9, d: 7, is: (i, j) => { const h = hgt[i] - j.y; return h > 0.1 ? 1 : h < -0.1 ? -1 : 0; }, pay: V => 200 + 10 * V, how: 'push from the red side to the blue. Press <kbd>G</kbd> in a dozer or a scraper beside the pad and its edge takes the level of the pad' },
+  pad: { n: 'Level a pad', w: 9, d: 7, is: (i, j) => { const h = hgt[i] - j.y; return h > 0.1 ? 1 : h < -0.1 ? -1 : 0; }, pay: V => 200 + 10 * V, how: 'press <kbd>G</kbd> in a dozer or a scraper beside the pad: its edge takes the level of the pad and holds it. Then push from the red side to the blue. The <b>mouse wheel</b> lifts it 5 cm a notch, to take a high side down in thin cuts' },
   road: { n: 'Lay a gravel road', w: 18, d: 3, is: i => { const t = topType(i); return t !== T_GRAV && t !== T_GRAVEL ? -1 : trod[i] < 90 ? 2 : 0; }, pay: (V, A) => 200 + 7 * A, how: 'cover the strip with gravel and drive over it until it is packed. Tailings are gravel, and so is what you dig out of a gravel bed. A truck that tips as it drives lays a strip' },
-  cellar: { n: 'Dig a cellar', w: 5, d: 4.5, y: -1, is: (i, j) => hgt[i] - j.y > 0.1 ? 1 : 0, pay: V => 150 + 5 * V, how: 'take the ground out down to the marks. The walls lean, so dig wider than the floor' },
+  cellar: { n: 'Dig a cellar', w: 5, d: 4.5, y: -1, is: (i, j) => hgt[i] - j.y > 0.1 ? 1 : 0, pay: V => 150 + 5 * V, how: 'take the ground out down to the marks. Press <kbd>G</kbd> in an excavator with the bucket over it, and it digs no deeper than they are. The walls lean, so dig wider than the floor' },
   bank: { n: 'Raise a flood bank', w: 11, d: 1.5, y: 0.6, is: (i, j) => hgt[i] - j.y < -0.05 ? -1 : 0, pay: V => 200 + 9 * V, how: 'heap dirt along the line until it stands as high as the marks. Any dirt will do, tailings too' },
   pond: { n: 'Fill a stock pond', w: 6, d: 4.5, wet: 0.5, is: (i, j) => wat[i] >= 0.25 ? 0 : hgt[i] - j.y > 0.05 ? 1 : -1, pay: V => 250 + 3 * V, how: 'it wants 25 cm of water all over. Dig down to the marks and ground water fills it, or dig less and lead the creek in with a ditch or a pump' }, // wet: how far its floor lies under the ground water
 };
+const JOB_Y = { pad: 1, cellar: 1, bank: 1, pond: 1 }; // the jobs that are done to a level
 const onJob = (j, f) => { for (let ix = Math.ceil(j.x0 / CS); ix <= j.x1 / CS; ix++) for (let iz = Math.ceil(j.z0 / CS); iz <= j.z1 / CS; iz++) f(vi(ix, iz)); };
 function newJob(k = Object.keys(JOBS)[S.jobN % Object.keys(JOBS).length]) { // a place for the next one on held ground, clear of the creek, the camp and the sluice, and not too steep
   const J = JOBS[k], R = mulberry(S.seed + 7919 * (S.jobN + 1)), big = Math.min(1.6, 1 + 0.1 * (S.season - 1)), c = camp();
   for (let n = 0; n < 400; n++) {
     const turned = R() < 0.5, w = Math.round(J.w * big * 2) / 2, d = Math.round(J.d * (J.d > 3 ? big : 1) * 2) / 2, p = S.land[(R() * S.land.length) | 0], x0 = Math.round((p.x0 + R() * (p.x1 - p.x0)) * 2) / 2, z0 = Math.round((p.z0 + R() * (p.z1 - p.z0)) * 2) / 2, j = { k, x0, z0, x1: x0 + (turned ? d : w), z1: z0 + (turned ? w : d) }, x = (j.x0 + j.x1) / 2, z = (j.z0 + j.z1) / 2;
     if (j.x1 > LX - 4 || j.z1 > LZ - 4 || x0 < 4 || z0 < 4 || Math.hypot(x - c.x, z - c.z) < 9 || SL.on && Math.hypot(x - SL.x, z - SL.z) < 14) continue;
-    let bad = false, s = 0, m = 0, lo = 1e9, hi = -1e9; for (let a = j.x0 - 1.5; a <= j.x1 + 1.5; a += 0.5) for (let b = j.z0 - 1.5; b <= j.z1 + 1.5; b += 0.5) { const i = nearI(a, b); if (!own[i] || Math.abs(b - creekZ(a)) < 6 || wat[i] > 0.02 || kind[i] === 1 || kind[i] === 2) bad = true; }
+    let bad = false, s = 0, m = 0, lo = 1e9, hi = -1e9; for (let a = j.x0 - 1.5; a <= j.x1 + 1.5; a += 0.5) for (let b = j.z0 - 1.5; b <= j.z1 + 1.5; b += 0.5) { const i = nearI(a, b); if (!own[i] || pub[i] || Math.abs(b - creekZ(a)) < 6 || wat[i] > 0.02 || kind[i] === 1 || kind[i] === 2) bad = true; }
     if (bad) continue; onJob(j, i => { s += hgt[i]; m++; lo = Math.min(lo, hgt[i]); hi = Math.max(hi, hgt[i]); }); if (hi - lo > 1.5) continue;
     j.y = J.wet ? Math.min(WT[Math.round(j.x0 / CS)], WT[Math.round(j.x1 / CS)]) - J.wet : s / m + (J.y || 0); if (J.wet && (s / m - j.y < 0.7 || s / m - j.y > 2.7)) continue; let V = 0, done = 0; onJob(j, i => { V += (k === 'pad' ? Math.max(0, hgt[i] - j.y) : Math.abs(j.y - hgt[i])) * CELL / YDV; if (!J.is(i, j)) done++; }); if (done > 0.6 * m) continue;
     if (k === 'bank') V += (j.x1 - j.x0 + j.z1 - j.z0) * J.y * J.y / YDV; // its slopes
@@ -1122,11 +1143,35 @@ function newJob(k = Object.keys(JOBS)[S.jobN % Object.keys(JOBS).length]) { // a
   }
   S.jobN++; return null; // no room for one of these: another kind the next time
 }
+// What the county does with the ground it paid for. It is the county's from then on: it keeps its height (stays), and nobody digs it (see takeTop). On a pad and over a cellar a building goes up, as soon as nothing stands in its place.
+// S.built: each job done, with b: what is built there, and once work on it has begun x, z, yaw, hl, hw, y, s (the side its door is on) and at (when).
+const PADS = ['assay office', 'store', 'schoolhouse'], BUILD_T = 5, WHY = { 'assay office': 'An assay office goes up on it, and that buys your gold on any day you walk in.', store: 'A store goes up on it.', schoolhouse: 'A schoolhouse goes up on it.', house: 'A family builds its house on it.', road: 'It is the county road from then on, and rain does not soften it.', bank: 'It keeps high water off the ground behind it for good.', pond: 'Cattle will drink at it, and your pumps may draw from it.' };
+const plan = j => j.k === 'cellar' ? 'house' : j.k === 'pad' ? PADS[S.built.filter(b => b.k === 'pad').length] || 'house' : '', why = j => WHY[j.b || plan(j) || j.k];
+const inside = (x, z, m = 0) => S.built.find(b => b.hl && Math.abs(b.yaw ? z - b.z : x - b.x) < b.hl + m && Math.abs(b.yaw ? x - b.x : z - b.z) < b.hw + m); // the building over a point, or within m of it
+const counter = () => { const b = inside(PL.x, PL.z, 1.8); return b && b.b === 'assay office' && S.time - b.at > BUILD_T; };
+function countySays(i) { if (!inp.dig || S.time - (S.nagT || -9) < 5) return; S.nagT = S.time; const x = ((i / VZ) | 0) * CS, z = (i % VZ) * CS, b = S.built.find(b => jobFar(b, { x, z }) < 0.3); if (b) toast('<b>That is the county\'s now.</b> ' + why0(b) + ' stands: what you spill on it comes off, and no more.'); }
+const why0 = b => 'The ' + (b.b || { road: 'county road', bank: 'flood bank', pond: 'stock pond' }[b.k] || b.k);
+const handOver = b => onJob(b, i => { pub[i] = 1; stays[i] = hgt[i]; }); // its ground, as it lies
+function raise(b) {
+  const w = b.x1 - b.x0, d = b.z1 - b.z0, yaw = w >= d ? 0 : Math.PI / 2, L = Math.max(w, d), D = Math.min(w, d), cel = b.k === 'cellar', hl = cel ? L / 2 + 0.4 : 2.6, hw = cel ? D / 2 + 0.4 : 1.9;
+  for (const a of cel ? [0] : [0, -1, 1]) {
+    const o = { x: (b.x0 + b.x1) / 2 + (yaw ? 0 : a * (L / 2 - hl - 0.2)), z: (b.z0 + b.z1) / 2 + (yaw ? a * (L / 2 - hl - 0.2) : 0), yaw, hl, hw }, on = (x, z, m) => Math.abs(yaw ? z - o.z : x - o.x) < hl + m && Math.abs(yaw ? x - o.x : z - o.z) < hw + m;
+    if (VEHS.some(v => on(v.x, v.z, v.hl + 0.4) || v.crew && v.crew.way.some(q => on(q[0], q[1], v.hw + 0.4))) || PLAYERS.some(p => !p.veh && on(p.x, p.z, 0.6))) continue;
+    const Q = camBasis(Math.PI * 0.75).toCam;
+    Object.assign(b, o, { y: b.y + (cel ? 1 : 0), s: Q[2] * Math.cos(yaw) - Q[0] * Math.sin(yaw) >= 0 ? 1 : -1, at: S.time }); return; // the door to the side the player looks from
+  }
+}
+function sellGold() { // at the counter of the assay office
+  const m = S.gold * saleMult(); if (m < 1) { sfx('err', 0, 300); return toast('<b>Assay office.</b> There is no gold in the poke. Wash some and bring it in.'); }
+  S.cash += m; S.adv += m; G.sold += S.gold; S.gold = 0; sfx('buy'); floater(PL.x, PL.y + 2.2, PL.z, '+' + money(m), '#8fc45a', 20); toast('<b>Sold for ' + money(m) + '</b>, in your hand now. ' + (dues() >= 1 ? 'You still owe ' + money(dues()) + ' at freeze-up: keep that much back.' : ''), 7000, 1);
+}
+const earned = () => S.gold * saleMult() + clamp(S.cash, 0, S.adv); // toward what is due at freeze-up: the gold in the poke, and what is left of what the office paid for the rest
 function tickJob() {
   if (beat % 30) return; const j = S.job;
-  if (!j) { if (S.step && S.step < 6 || (S.jobT -= 30 * DT) > 0) return; S.jobT = 45; if (newJob()) { toast('<b>County job: ' + JOBS[S.job.k].n.toLowerCase() + '</b> on your ground, for <b>' + money(S.job.pay) + '</b>, paid when it is done. The marks are on the ground. Take it or leave it.', 7000, 1); } return; }
+  for (const b of S.built) { if (b.b && !b.hl) raise(b); if (b.hl && S.time - b.at < BUILD_T) { sfx('clink', 0, 200); for (let n = 0; n < 4; n++) puff(b.x + rand(-2, 2), b.y + 0.3, b.z + rand(-2, 2), 2, DIRT, 1.2, 0.7); } }
+  if (!j) { if (S.step && S.step < 6 || (S.jobT -= 30 * DT) > 0) return; S.jobT = 45; if (newJob()) { toast('<b>County job: ' + JOBS[S.job.k].n.toLowerCase() + '</b> on your ground, for <b>' + money(S.job.pay) + '</b>, paid when it is done. ' + why(S.job) + ' The ground is the county\'s after that, so dig out first what you want of it. Take it or leave it.', 9000, 1); } return; }
   let m = 0, done = 0; onJob(j, i => { m++; if (!JOBS[j.k].is(i, j)) done++; }); j.pct = done / m;
-  if (j.pct >= 0.96) { if (j.k === 'pond') S.ducks.push([(j.x0 + j.x1) / 2, (j.z0 + j.z1) / 2]); S.cash += j.pay; S.stats.jobs = (S.stats.jobs || 0) + 1; S.job = null; S.jobT = 45; const x = (j.x0 + j.x1) / 2, z = (j.z0 + j.z1) / 2; floater(x, groundAt(x, z) + 1.5, z, '+' + money(j.pay), '#8fc45a', 22); toast('<b>Job done.</b> The county pays <b>' + money(j.pay) + '</b>.', 6000, 1); sfx('nugget'); }
+  if (j.pct >= 0.96) { if (j.k === 'pond') S.ducks.push([(j.x0 + j.x1) / 2, (j.z0 + j.z1) / 2]); S.cash += j.pay; S.stats.jobs = (S.stats.jobs || 0) + 1; { const b = { k: j.k, x0: j.x0, z0: j.z0, x1: j.x1, z1: j.z1, y: j.y, b: plan(j) }; S.built.push(b); handOver(b); for (const q of STONES) if (q.r && !q.held && jobFar(b, q) < 0.7 * q.r) { if (q.b) world.removeRigidBody(q.b); q.b = null; q.r = 0; q.mv = true; } } S.job = null; S.jobT = 45; const x = (j.x0 + j.x1) / 2, z = (j.z0 + j.z1) / 2; floater(x, groundAt(x, z) + 1.5, z, '+' + money(j.pay), '#8fc45a', 22); toast('<b>Job done.</b> The county pays <b>' + money(j.pay) + '</b>. ' + why(S.built.at(-1)), 7000, 1); sfx('nugget'); }
 }
 const wayTo = (dx, dz) => { const B = camBasis(), a = Math.atan2(dx * B.up[0] + dz * B.up[2], dx * B.r[0] + dz * B.r[2]); return Math.round(Math.hypot(dx, dz)) + ' m ' + '→↗↑↖←↙↓↘'[(Math.round(a / Math.PI * 4) + 8) % 8]; }; // how far, and an arrow that points there on the screen
 const JOBC = { 1: '#e0604a', '-1': '#5ab0e0', 2: '#ffd23f', 0: '#8fc45a' }, jobName = j => JOBS[j.k].n + ' ' + Math.max(j.x1 - j.x0, j.z1 - j.z0) + ' × ' + Math.min(j.x1 - j.x0, j.z1 - j.z0) + ' m';
@@ -1141,7 +1186,7 @@ function nearVeh() { let best = null, bd = 9; for (const v of VEHS) { if (PLAYER
 function enterVeh(v) {
   const was = v.hand && [v.crew, v.hand]; if (v.crew) quit(v); v.kept = was; v.off = 0; PL.veh = v; PL.stride = 0; // kept: the driver, who stands by until a key or a button is pressed
   if (was) tipOnce('tookover', '<b>You have the wheel, and the driver stands by.</b> Get out without touching anything and the driver goes on. Once you drive or dig, press <kbd>H</kbd> to show the way again.');
-  if (v.kind === 'dozer') tipOnce('dozer', '<b>Dozer.</b> The blade rides level: it cuts what stands above the tracks and pushes it ahead as a pile, and some of the pile runs off past its ends. Hold <b>left click</b> to drop the blade and dig, <b>right click</b> to raise it and spread the pile as you drive over it. Back up to leave a pile where it lies. Push pay up to the hopper of the sluice, and it goes in. <kbd>G</kbd> holds the blade to a level or a ramp. <kbd>E</kbd> gets out.');
+  if (v.kind === 'dozer') tipOnce('dozer', '<b>Dozer.</b> The blade rides level: it cuts what stands above the tracks and pushes it ahead as a pile, and some of the pile runs off past its ends. Hold <b>left click</b> to drop the blade and dig, <b>right click</b> to raise it and spread the pile as you drive over it. The <b>mouse wheel</b> sets the height it rides at, 5 cm a notch, and with <kbd>Shift</kbd> held it zooms. Back up to leave a pile where it lies. Push pay up to the hopper of the sluice, and it goes in. <kbd>G</kbd> holds the blade to a level or a ramp. <kbd>E</kbd> gets out.');
   if (v.kind === 'mon') tipOnce('mon', '<b>Hydraulic monitor.</b> The nozzle follows your mouse: hold <b>left click</b> to throw the jet. It wants water within ' + MON.suck + ' metres, and it cuts a bank down to where that water can run off. The mud goes with the water. Dig it a ditch that falls to the hopper of the sluice. <kbd>W</kbd> <kbd>S</kbd> <kbd>A</kbd> <kbd>D</kbd> drag the monitor, <kbd>E</kbd> gets out.');
   if (v.kind === 'dredge') tipOnce('dredge', '<b>Dredge.</b> Hold <b>left click</b> to run the bucket ladder: it digs the ground ahead of the bow, deeper the longer you stay, and the plant on board washes it. <kbd>W</kbd> <kbd>S</kbd> go ahead and astern, <kbd>A</kbd> <kbd>D</kbd> swing the bow, and only into water that floats it: dig, and the water follows. Tailings go off the stern. <kbd>E</kbd> steps ashore.');
 }
@@ -1179,7 +1224,7 @@ function tickMiner() {
       const hx = PL.x + ax / l * 0.3, hz = PL.z + az / l * 0.3, slope = (groundAt(hx, hz) - g0) / 0.3; // rise over run ahead
 
       let s = spd * l * clamp(1.1 - 0.45 * slope, 0.5, 1.25); if (slope > 1) s = Math.min(s, 2.2 / slope); // uphill is slower, downhill faster, a sheer bank is a scramble
-      const nx = clamp(PL.x + ax / l * s * DT, 0.5, LX - 0.5), nz = clamp(PL.z + az / l * s * DT, 0.5, LZ - 0.5); if (inHop(nx, nz) && !inHop(PL.x, PL.z)) continue; // the miner walks round the hopper
+      const nx = clamp(PL.x + ax / l * s * DT, 0.5, LX - 0.5), nz = clamp(PL.z + az / l * s * DT, 0.5, LZ - 0.5); if (inHop(nx, nz) && !inHop(PL.x, PL.z) || inside(nx, nz, 0.25) && !inside(PL.x, PL.z, 0.25)) continue; // the miner walks round the hopper, and round a house
       if (STONES.some(q => { const d = Math.hypot(nx - q.x, nz - q.z); return q.r && !q.held && d < 0.85 * q.r + 0.2 && d < Math.hypot(PL.x - q.x, PL.z - q.z) && Math.abs(q.y - PL.y) < 1.5; })) continue; // and round a boulder
       PL.x = nx; PL.z = nz; PL.walk += s * DT * 2.2; break;
     }
@@ -1233,7 +1278,7 @@ function tickMiner() {
     if (--PL.detT <= 0) { PL.detT = 8; PL.det = lerp(PL.det, detectorSignal(PL.x, PL.z), 0.35); }
     PL.detBeep -= DT; if (PL.det > 0.1 && PL.detBeep <= 0) { PL.detBeep = lerp(0.8, 0.07, PL.det); sfx('beep', 500 + PL.det * 900); }
   }
-  if (edge.e) { const v = nearVeh(); if (v) { enterVeh(v); return; } }
+  if (edge.e) { const v = nearVeh(); if (v) { enterVeh(v); return; } if (counter()) return sellGold(); }
   if (inp.e && PL.atWater && PL.load.v > 0) { PL.panning = true; if (PL.panT <= 0) { PL.panT = 0.3; panOnce(); } }
   if (edge.h) hop();
 }
@@ -1244,26 +1289,29 @@ function panOnce() {
   G.creek += raw - got; G.creekV += v; S.stats.panned++;
   addGold(got, P, got > 0.05); puff(P[0], P[1] + 0.4, P[2], 5, WATERC, 1.5, 0.4, 8); sfx('splash', 0, 120);
 }
+const inQuartz = f => Array.isArray(f.s) && Array.isArray(f.c) && f.s.reduce((a, b) => a + b, 0) < 0.5 * f.c.reduce((a, b) => a + b, 0); // most of the gold under a flag is in a reef
 // A sample reads the ground in a narrow column under the boots and reports dollars a foot of depth. The test pan reads the top 2.5 m,
 // the detector 4.5 m and a little wider, the core drill all the way to bedrock: it reports the richest 0.75 m and how deep that lies.
 function finishProspect() {
   const tier = S.up.discover;
 
-  const depth = [2.5, 4.5, 30, 30][tier], rad = tier === 1 ? 1 : 0.75, STEP = 0.125, cols = [], avg = [];
+  const depth = [2.5, 4.5, 30, 30][tier], rad = tier === 1 ? 1 : 0.75, STEP = 0.125, cols = [], avg = [], soft = [];
   for (let ix = Math.ceil((PL.x - rad) / CS); ix * CS <= PL.x + rad; ix++) for (let iz = Math.ceil((PL.z - rad) / CS); iz * CS <= PL.z + rad; iz++) if (ix >= 0 && iz >= 0 && ix <= NX && iz <= NZ && Math.hypot(ix * CS - PL.x, iz * CS - PL.z) <= rad) cols.push(vi(ix, iz));
   for (let k = 0; k * STEP < depth; k++) { // slice by slice down from the top of the undug ground
-    let s = 0, n = 0; for (const i of cols) { const d = depthOf(i) + (k + 0.5) * STEP; if (orig[i] - d > rock[i]) { s += dens(i, d); n++; } }
-    if (!n) break; avg.push(s / n);
+    let s = 0, n = 0, q = 0; for (const i of cols) { const d = depthOf(i) + (k + 0.5) * STEP; if (orig[i] - d > rock[i]) { const g = dens(i, d); s += g; n++; if (typeAt(i, d) !== T_REEF) q += g; } }
+    if (!n) break; avg.push(s / n); soft.push(q / n);
   }
   let val = 0, at = 0;
   if (tier >= 2) { for (let a = 0; a + 6 <= avg.length; a++) { let s = 0; for (let k = 0; k < 6; k++) s += avg[a + k]; if (s / 6 > val) { val = s / 6; at = (a + 3) * STEP; } } }
   else val = avg.reduce((a, b) => a + b, 0) / Math.max(1, avg.length);
   val *= 1.225; // dollars a yard to dollars a foot of depth
-  const core = []; for (let k = 0; k < avg.length; k += 4) { const q = avg.slice(k, k + 4); core.push(Math.round(q.reduce((a, b) => a + b, 0) / q.length * 12.25) / 10); }
-  S.flags.push({ x: PL.x, z: PL.z, v: val, d: at, c: core, r: avg.length * STEP < depth ? 1 : 0 }); // c: dollars a foot, by the half metre down. r: it reached the bedrock
+  const bands = v => { const c = []; for (let k = 0; k < v.length; k += 4) { const q = v.slice(k, k + 4); c.push(Math.round(q.reduce((a, b) => a + b, 0) / q.length * 12.25) / 10); } return c; }, core = bands(avg);
+  { const k = S.flags.findIndex(f => Math.hypot(f.x - PL.x, f.z - PL.z) < 0.5 && Array.isArray(f.c) && f.c.length <= core.length); if (k >= 0) S.flags.splice(k, 1); } // a second look at the same spot takes the place of the first
+  const F = { x: PL.x, z: PL.z, v: val, d: at, c: core, r: avg.length * STEP < depth ? 1 : 0, y: base[nearI(PL.x, PL.z)] }; if (soft.some((v, k) => v < avg[k])) F.s = bands(soft); S.flags.push(F); // c: dollars a foot, by the half metre down. s: the same without the gold in reef quartz, which no bucket digs. r: it reached the bedrock
   tipOnce('core', '<b>The stick beside the flag</b> is the ground, top to bottom: grey is barren, yellow is good pay, white is rich.' + (tier < 2 ? ' Under the <b>?</b> nobody has looked, and the best pay often lies there, on the bedrock. A Core Drill reads all the way down.' : ' It ends on the bedrock.')); if (S.flags.length > 80) S.flags.shift();
+  if (inQuartz(F) && val > 4) tipOnce('quartz', '<b>This gold sits in reef quartz.</b> No bucket digs it. A <b>Rock Breaker</b> on the excavator shatters it, and so does powder.');
   S.stats.samples++;
-  floater(PL.x, PL.y + 1.8, PL.z, '$' + val.toFixed(val < 10 ? 1 : 0) + '/ft  ' + (val > 200 ? 'BONANZA' : val > 60 ? 'rich pay' : val > 15 ? 'good pay' : val > 4 ? 'some color' : 'barren'), flagCol(val), 18);
+  floater(PL.x, PL.y + 1.8, PL.z, '$' + val.toFixed(val < 10 ? 1 : 0) + '/ft  ' + (val > 200 ? 'BONANZA' : val > 60 ? 'rich pay' : val > 15 ? 'good pay' : val > 4 ? 'some color' : 'barren') + (inQuartz(F) && val > 4 ? ', in quartz' : ''), flagCol(val), 18);
   if (val > 15) sfx('gold', val / 4); else sfx('beep', 300);
 }
 // The detector hears the richest undug ground nearby, fainter with distance: 5.5 m around and 6.5 m down.
@@ -1293,7 +1341,7 @@ const flagRGB = v => v > 60 ? [1, 0.96, 0.69] : v > 15 ? [1, 0.82, 0.25] : v > 4
 // Returns the work the whole reach takes, a quarter of what a bucket would need; a share k of the reach is done.
 const LOOSE = { stop: 0 };
 function loosen(i, reach, k, TO) {
-
+  if (pub[i]) { countySays(i); return 0; }
   let need = 0, tot = 0, left = Math.min(reach, base[i] - rock[i]);
   for (let d = depthOf(i); left > 1e-4;) { const t = typeAt(i, d + 1e-3), h = Math.min(left, 0.125); if (TOUGH[t] > 3 && !TO[t]) { LOOSE.stop = t; break; } need += h * TOUGH[t] * CELL * 0.25; tot += h; d += h; left -= h; }
   for (let a = tot * k; a > 1e-5;) { const h = Math.min(a, 0.125), t = typeAt(i, depthOf(i) + 1e-3), g = takeTop(i, 0, h)[1]; fill[i] += h; fgold[i] += g; if (TO[t] === T_RUBBLE) frock[i] += h; else if (t === T_GRAVEL) fgrav[i] += h; setH(i); a -= h; }
@@ -1354,20 +1402,35 @@ const FACE = 0.35, LAND = 0.3, CURVE = 0.6;
 // gk: which of GRADES. gx, gz, gy, ga: where the plane was set, its height and its heading. hold: the blade is on the plane now.
 const GRADES = [0, 0, -0.18, 0.18], GRISE = 0.6, G_NAME = ['', 'level', 'ramp down', 'ramp up'];
 const upGrade = (v, x, z) => (x - v.gx) * Math.cos(v.ga) + (z - v.gz) * Math.sin(v.ga), gradeAt = (v, x, z) => v.gy + GRADES[v.gk] * Math.max(0, upGrade(v, x, z)); // how far a point lies from the foot of the plane, and the height of the plane there
+// The mouse wheel sets a height, NOTCH a click: of the level or the floor the machine holds (trim: how far it now stands from where G set it), or else that at which the blade rides (rest, over the tracks).
+const NOTCH = 0.05, cm = h => (h > 0 ? '+' : h < 0 ? '−' : '') + Math.abs(Math.round(h * 100)) + ' cm', notch = h => Math.round(h / NOTCH) * NOTCH;
+const trims = v => !v ? null : v.bl && inp.f ? v.bl : v.gk || v.kind === 'dozer' ? v : null; // what the wheel moves on this machine now: v itself, the blade of a mini excavator, or nothing
+function trimKey(v) {
+  const B = trims(v), up = -edge.wheel * NOTCH; if (!B) return; v.trimT = S.time; sfx('beep', up > 0 ? 520 : 400);
+  if (B === v && v.gk) { v.trim = notch((v.trim || 0) + up); v.gy += up; } else B.rest = clamp(notch((B.rest || 0) + up), -CUT, RAISE - NOTCH);
+}
+const setTo = v => { // the words for it
+  const B = trims(v); if (!B) return ''; if (B !== v || !v.gk) return 'blade ' + (B.rest ? cm(B.rest) : 'level');
+  const j = S.job, on = v.gk === 1 && j && JOB_Y[j.k] && jobFar(j, v) < 6 && Math.abs(v.gy - j.y) < 3; return on ? Math.abs(v.gy - j.y) < 0.005 ? 'at the level of the ' + j.k : Math.abs(Math.round((v.gy - j.y) * 100)) + (v.gy > j.y ? ' cm over' : ' cm under') + ' the level of the ' + j.k : (v.kind === 'ex' || v.kind === 'drag' ? 'floor' : G_NAME[v.gk]) + (v.trim ? ' ' + cm(v.trim) : '');
+};
 function tickBlade(v, B, driven) {
   const mini = B !== v, T = mini ? 'bl' : 'doz', lift = mini ? 'let go of <kbd>F</kbd>' : 'raise the blade with <b>right click</b>', c = Math.cos(v.yaw), s = Math.sin(v.yaw), f = v.hl + FACE, hb = v.hw + (mini ? 0.1 : 0.35);
-  const at = (a, b) => [v.x + c * a - s * b, v.z + s * a + c * b], tp = Math.tan(v.pitch), tr = Math.tan(v.roll), deck = (a, b) => v.y + tp * a + tr * b, held = !mini && v.hold, edgeY = (a, b) => held ? clamp(gradeAt(v, ...at(a, b)), deck(a, b) - CUT, deck(a, b) + GRISE) : deck(a, b) + B.blade, low = held || B.blade < 0.1, foot = held ? 0 : B.blade; B.pile = 0;
+  const at = (a, b) => [v.x + c * a - s * b, v.z + s * a + c * b], tp = Math.tan(v.pitch), tr = Math.tan(v.roll), deck = (a, b) => v.y + tp * a + tr * b, held = !mini && v.hold, edgeY = (a, b) => held ? clamp(gradeAt(v, ...at(a, b)), deck(a, b) - CUT, deck(a, b) + GRISE) : deck(a, b) + B.blade, low = held || B.blade < Math.max(0.1, (B.rest || 0) + 0.02), foot = held ? 0 : Math.min(0, B.blade), bed = Math.max(0, B.rest || 0); B.pile = 0;
   if (driven && low) { // a lowered blade is a wall to loose dirt, and what stands ahead of it is its pile: the bigger, the slower
     under(v, f - 0.5, f, hb, i => { wall[i] = 1; walls.push(i); });
     under(v, f, f + 2.5 * v.s, hb + 0.25, (i, ix, iz, a, b) => { B.pile += clamp(hgt[i] - edgeY(a, b) + foot, 0, fill[i]) * CELL; });
   }
   const q = B.pile / B.cap; v.gear *= clamp(1 - 0.3 * q, 0.12, 1);
   if (driven && v.moved > 0.01) {
-    // The edge cuts level with the tracks and takes the loose dirt under itself too, down to a little less than the machine stands on: else a pile slips under a blade that noses up, and the machine climbs it.
+    // The edge cuts level with the tracks and takes the loose dirt under itself too, down to a little less than the machine stands on: else a pile slips under a blade that noses up, and the machine climbs it. Set to ride higher, it leaves a bed that deep on the firm ground (bed).
     let keep = 0, n = 0; under(v, v.hl - 0.7, v.hl - 0.2, v.hw, i => { keep += fill[i]; n++; }); keep = Math.max(0, n ? keep / n - 0.03 : 0);
     const cells = []; let need = 0, off = false, tough = 0;
+    // Set to ride low, the blade takes a slice that thick off the firm ground, by the lie of the ground ahead of it, not by the tracks: those nose into the cut, and an edge that followed them would dive. Left click digs by the tracks.
+    const thin = !held && B.rest < 0 && B.blade < 0 && (mini || !inp.dig) ? Math.min(-B.blade, -B.rest) : 0, H = [0, 0], N = [0, 0]; if (thin) under(v, f, f + 1.6, hb, (i, ix, iz, a, b) => { const k = a < f + 0.8 ? 0 : 1; H[k] += base[i] - tr * b; N[k]++; });
+    const h0 = H[0] / (N[0] || 1), fall = clamp((H[1] / (N[1] || 1) - h0) / 0.8, -0.5, 0.5);
     under(v, f - 0.5, f, hb, (i, ix, iz, a, b) => {
-      const up = hgt[i] - edgeY(a, b), wf = Math.min(fill[i], Math.max(0, up, low && !held && up > -0.6 ? fill[i] - keep : 0)); let wv = clamp(up - wf, 0, Math.min(base[i] - rock[i], B.bh)); if (wf + wv < 1e-3) return;
+      const up = hgt[i] - edgeY(a, b); let wf = Math.min(fill[i], Math.max(0, up, low && !held && up > -0.6 ? fill[i] - Math.max(bed, keep) : 0)), wv = clamp(up - wf, 0, Math.min(base[i] - rock[i], B.bh));
+      if (thin) { wf = Math.max(0, fill[i] - Math.max(0, keep - thin)); wv = wf < fill[i] - 1e-3 ? 0 : clamp(base[i] - (h0 + (a - f - 0.4) * fall + tr * b - thin), 0, Math.min(base[i] - rock[i], B.bh)); } if (wf + wv < 1e-3) return;
       const [x, z] = at(f + LAND, b * CURVE); if (!own[i] || !own[nearI(x, z)]) { off = true; return; }
       const tv = wv > 0 ? TOUGH[typeAt(i, depthOf(i) + 1e-3)] : 0; tough = Math.max(tough, tv); if (tv === Infinity) wv = 0;
       cells.push(i, ix, iz, wf, wv, x, z); if (wv > 0) need += wv * tv * CELL;
@@ -1390,20 +1453,21 @@ function tickBlade(v, B, driven) {
 }
 function gradeKey(v) { // G: the next of GRADES, set where the front of the machine stands now
   {
-    v.gk = ((v.gk || 0) + 1) % 4; v.ga = v.yaw; v.gx = v.x + Math.cos(v.yaw) * v.hl; v.gz = v.z + Math.sin(v.yaw) * v.hl; v.gy = v.y + Math.tan(v.pitch) * v.hl; sfx('beep', v.gk ? 460 + 80 * v.gk : 360);
+    v.gk = ((v.gk || 0) + 1) % 4; v.trim = 0; v.ga = v.yaw; v.gx = v.x + Math.cos(v.yaw) * v.hl; v.gz = v.z + Math.sin(v.yaw) * v.hl; v.gy = v.y + Math.tan(v.pitch) * v.hl; sfx('beep', v.gk ? 460 + 80 * v.gk : 360);
     const j = S.job; if (v.gk === 1 && j && j.k === 'pad' && jobFar(j, v) < 6 && Math.abs(j.y - v.gy) < 1) { v.gy = j.y; floater(v.x, v.y + 2.6, v.z, (v.kind === 'scraper' ? 'the edge' : 'the blade') + ' takes the level of the pad', '#8fc45a', 13); } // at a pad for the county, the level is the pad's
     if (v.kind === 'scraper') tipOnce('scgrade', '<b>The edge holds a grade.</b> <b>Left click</b> cuts down to the lines ahead of the machine and no deeper, where they are <b style="color:#e0604a">red</b>. <b>Right click</b> lays dirt up to them and no higher, where they are <b style="color:#5ab0e0">blue</b>. <kbd>G</kbd> again: a ramp down from here, a ramp up, then off.');
     else tipOnce('grade', '<b>The blade holds a grade.</b> It keeps to the lines ahead of the machine, whatever the tracks do: it cuts where they are <b style="color:#e0604a">red</b> and fills from its pile where they are <b style="color:#5ab0e0">blue</b>. The mouse still digs and lifts, so bring it more dirt when it runs short. <kbd>G</kbd> again: a ramp down from here, a ramp up, then off.');
   }
 }
 function tickDozer(v, driven) {
-  const f = v.hl + FACE; if (driven && edge.g) gradeKey(v);
+  const f = v.hl + FACE; if (driven && edge.g) gradeKey(v); if (driven && edge.wheel) trimKey(v);
   const fx = v.x + Math.cos(v.yaw) * f, fz = v.z + Math.sin(v.yaw) * f; if (!driven) v.gk = 0;
   v.hold = v.gk > 0 && !inp.dig && !inp.dump && (v.gk === 1 || upGrade(v, fx, fz) > 0);
-  v.blade += clamp((!driven ? RAISE : v.hold ? clamp(gradeAt(v, fx, fz) - v.y - Math.tan(v.pitch) * f, -CUT, GRISE) : inp.dig ? -CUT : inp.dump ? RAISE : 0) - v.blade, -1.5 * DT, 1.5 * DT);
+  v.blade += clamp((!driven ? RAISE : v.hold ? clamp(gradeAt(v, fx, fz) - v.y - Math.tan(v.pitch) * f, -CUT, GRISE) : inp.dig ? -CUT : inp.dump ? RAISE : v.rest || 0) - v.blade, -1.5 * DT, 1.5 * DT);
   if (driven && edge.q && S.up.ripper) { v.rip = !v.rip; sfx('beep', v.rip ? 420 : 520); }
   v.gear = 1; v.strain = 0; tickBlade(v, v, driven);
   if (!driven) return;
+  if (v.moved > 0.01 && !v.hand && !v.gk && (v.work = (v.work || 0) + DT) > 15) tipOnce('level', '<b>To make it flat, press <kbd>G</kbd>.</b> The blade then keeps the level it stands at, whatever the tracks do, and lines ahead of you show what is to be cut and filled. The <b>mouse wheel</b> moves that level 5 cm a notch.');
   const moving = v.moved > 0.01;
   // the ripper trails behind and loosens hard ground in place
   if (v.rip && S.up.ripper && moving) {
@@ -1543,7 +1607,8 @@ function bedAt(x, z) {
 }
 const deckY = v => v.y + 1.15 * v.s;
 function tickTruck(v, driven) {
-  for (let k = balls.length - 1; k >= 0 && v.load.v + BV <= v.cap + 1e-9; k--) { const p = balls[k].translation(); if (p.y > v.y + 0.9 * v.s && p.y < deckY(v) + 0.6 && bedAt(p.x, p.z) === v) takeBall(v.load, k); }
+  for (let k = balls.length - 1; k >= 0 && v.load.v + BV <= v.cap + 1e-9; k--) { const p = balls[k].translation(); if (p.y > v.y + 0.9 * v.s && p.y < deckY(v) + 0.6 && bedAt(p.x, p.z) === v) { takeBall(v.load, k); v.heap = (v.heap || 0) + BV; const a = ((p.x - v.x) * Math.cos(v.yaw) + (p.z - v.z) * Math.sin(v.yaw)) / v.s + 0.6; v.heapAt = (v.heapAt || 0) + (a - (v.heapAt || 0)) * BV / v.heap; } }
+  if (v.heap) v.heap = v.load.v < BV ? 0 : Math.min(v.load.v, v.heap) * (v.tip > 0.1 ? 0.96 : Math.exp(-0.04 * DT * Math.abs(v.moved || 0))); // heap, heapAt: how much of the load stands where it was poured, m3, and how far ahead of the middle of the bed. The road shakes it level.
   // Tipping: the load pours out of the back. Over a hopper that is full enough, the bed holds the rest until the plant catches up.
   const aboard = STONES.filter(q => q.b && q.r && !q.held && q.y > v.y + v.s && bedAt(q.x, q.z) === v), want = driven && (inp.dig || inp.dump) && (v.load.v > 0 || aboard.length > 0), c = Math.cos(v.yaw), s = Math.sin(v.yaw), rx = v.x - c * (v.hl + 0.5), rz = v.z - s * (v.hl + 0.5);
   const bin = want && binAt(rx, rz), hold = bin && bin.load.v >= bin.hold;
@@ -1591,7 +1656,7 @@ function makeDrag(tier, [x, z]) {
   v.px = v.x + v.d; v.pz = v.z; v.py = v.y + 3; return v;
 }
 function tickDrag(v, driven) {
-  const C = driven ? inp.C : null, dump = driven && inp.dump, D = DRAG; if (!(driven && inp.dig)) v.done = 0; if (driven && edge.g) floorKey(v, v.px, v.pz);
+  const C = driven ? inp.C : null, dump = driven && inp.dump, D = DRAG; if (!(driven && inp.dig)) v.done = 0; if (driven && edge.g) floorKey(v, v.px, v.pz); if (driven && edge.wheel) trimKey(v);
   const dig1 = driven && inp.dig && !dump && !v.done && v.load.v < v.cap - 1e-6, g = groundAt(v.px, v.pz); let strain = 0; v.hard = v.stop = 0;
   if (C && !v.down) { let da = Math.atan2(C.z - v.z, C.x - v.x) - v.cab; da = Math.atan2(Math.sin(da), Math.cos(da)); v.spin += clamp(clamp(da * 2, -1.1, 1.1) - v.spin, -1.8 * DT, 1.8 * DT); v.d += clamp(clamp(Math.hypot(C.x - v.x, C.z - v.z), D.near, D.far) - v.d, -5 * DT, 5 * DT); } else v.spin *= 0.9;
   v.cab += v.spin * DT; if (Math.abs(v.spin) > 0.1) v.thr = Math.max(v.thr || 0, 0.6);
@@ -1621,7 +1686,7 @@ function makeScraper(tier, [x, z]) {
   return addVeh({ kind: 'scraper', tier, s: l.s, x, z, yaw: 0, hl: 2.65 * l.s, hw: 0.95 * l.s, spd: l.spd, turn: 1, steer: true, cap: l.cap * YDV, push: l.push * YDV, low: 0, pull: 1, gear: 1 });
 }
 function tickScraper(v, driven) {
-  if (driven && edge.g) gradeKey(v); if (!driven) v.gk = 0;
+  if (driven && edge.g) gradeKey(v); if (driven && edge.wheel) trimKey(v); if (!driven) v.gk = 0;
   const cut = driven && inp.dig, out = driven && !cut && inp.dump, c = Math.cos(v.yaw), s = Math.sin(v.yaw), hb = v.hw + 0.25, L = v.load, e1 = -0.1 * v.s, e0 = e1 - 0.5, tp = Math.tan(v.pitch), tr = Math.tan(v.roll);
   const line = (x, z) => v.gk && (v.gk === 1 || upGrade(v, x, z) > 0) ? gradeAt(v, x, z) : null; // the grade it holds, at a point
   v.low += clamp((cut ? 1 : out ? 0.4 : 0) - v.low, -2.5 * DT, 2.5 * DT); v.gear = 1 - 0.25 * L.v / v.cap; v.strain = 0;
@@ -1777,11 +1842,11 @@ const FIX = {
 // ---------- catalog
 // The catalog sells everything from the first day, in any order. MACH: the machines. Any number of each can stand on the claim, FLEET_MAX in all, and S.fleet holds one id for each.
 // KIND: what the game knows of a kind of machine: how one is made, how it works for a tick and how it is drawn. A new kind of machine is a row in KIND and its models in MACH.
-// CAT: the lines of gear, which the claim has one of. tiers[0] is what it starts with; any step above the one owned can be bought, for the price of that step and of the steps passed over (stepCost). S.up holds the step owned.
+// CAT: the lines of gear, which the claim has one of. tiers[0] is what it starts with; any step above the one owned can be bought, for the price of that step and of the steps passed over (stepCost). S.up holds the step owned. Gear that is set down piece by piece (many: the pieces on the claim) is bought like a machine, any number of it, and S.up holds how many.
 // Prices. A machine sells back at half. A bigger model is priced so that working up to it, selling each machine for the next, costs what going straight to it does plus half of each machine on the way:
 // about $8,800 to the Excavator, $22,900 to the Mining Shovel, $11,200 and $27,500 to the dozers, $8,450 to the Rock Truck. Saving up and skipping a model saves that half.
 // req: what a line needs on the claim before it sells. SHOP: the pages of the catalog.
-const FLEET_MAX = 8;
+const FLEET_MAX = 8, MANY = 40; // MANY: ponytail: only what a save or the renderer has to stand, no rule of the game
 const KIND = {
   ex: { name: 'Excavators', make: makeEx, tick: tickEx, draw: drawEx },
   dozer: { name: 'Dozers', make: makeDozer, tick: tickDozer, draw: drawDozer },
@@ -1846,18 +1911,12 @@ const CAT = [
   { k: 'crush', name: 'Crushing', req: () => S.up.sluice > 0, reqMsg: 'Needs a sluice box first.', tiers: [
     { n: 'Feed Rolls', d: 'They chew through rock a piece at a time, 15 yards a minute, and the dirt behind it waits.' },
     { n: 'Jaw Crusher', c: 1500, d: 'Breaks rock small above the rolls. Hardpan and bedrock wash as fast as dirt.' }] },
-  { k: 'pump', name: 'Pumping', tiers: [
+  { k: 'pump', name: 'Pumping', many: PUMPS, tiers: [
     { n: 'None', d: 'A hole dug below the creek fills with ground water and stays full, unless a ditch lets it out to lower ground.' },
-    { n: 'Trash Pump', c: 1200, d: 'P sets it down at the edge of the water. It draws a hole dry faster than the ground can fill it, and throws the water out of a hose ten metres long. Point the hose at lower ground, or at a sluice that wants water.' },
-    { n: 'Second Pump', c: 1200, d: 'One more pump: a flooded pit drains twice as fast. P sets down the one not yet placed, and after that picks up the nearest.' },
-    { n: 'Third Pump', c: 1200, d: 'One more pump.' },
-    { n: 'Fourth Pump', c: 1200, d: 'One more pump: four hoses on one pit, 72 cubic metres a minute.' }] },
-  { k: 'belt', name: 'Conveyors', tiers: [
+    { n: 'Trash Pump', c: 1200, d: 'P sets one down at the edge of the water, or picks up the nearest. It draws a hole dry faster than the ground can fill it, and throws the water out of a hose ten metres long. Point the hose at lower ground, or at a sluice that wants water. Buy as many as you like: two drain a pit twice as fast.' }] },
+  { k: 'belt', name: 'Conveyors', many: BELTS, tiers: [
     { n: 'None', d: 'Every yard that reaches the plant is driven or carried there.' },
-    { n: 'Conveyor Belt', c: 1500, d: 'Twelve metres of belt with a bin at its tail. V sets it down. Whatever is tipped, pushed or washed into the bin rides up the belt, 120 yards a minute, and drops off the far end: into the hopper, a truck bed or the bin of the next belt. It needs no driver, and it climbs 1 in 3.' },
-    { n: 'Second Belt', c: 1500, d: 'One more belt. Set its bin under the head of the first and the line is twice as long.' },
-    { n: 'Third Belt', c: 1500, d: 'One more belt.' },
-    { n: 'Fourth Belt', c: 1500, d: 'One more belt: 48 metres of line in all, from the pit to the plant.' }] },
+    { n: 'Conveyor Belt', c: 1500, d: 'Twelve metres of belt with a bin at its tail. V sets it down. Whatever is tipped, pushed or washed into the bin rides up the belt, 120 yards a minute, and drops off the far end: into the hopper, a truck bed or the bin of the next belt. It needs no driver, and it climbs 1 in 3. Buy as many as you like: set the bin of one under the head of another and the line is twice as long.' }] },
 ];
 const SHOP = [['The Ground', 'land'], ['Prospecting', 'discover'], ['Machines', 'ex', 'truck', 'dozer', 'loader', 'scraper', 'drag', 'mon', 'dredge'], ['Breaking Ground', 'bucket', 'force', 'breaker', 'ripper', 'powder'], ['Wash Plant', 'sluice', 'crush', 'pump', 'belt']];
 const removeVeh = v => { const p = driverOf(v); if (p && !v.hand) { turn(p); exitVeh(); turn(ME); } world.removeRigidBody(v.body); VEHS.splice(VEHS.indexOf(v), 1); };
@@ -1976,7 +2035,7 @@ const b64of = a => { const u = new Uint8Array(a.buffer), o = []; for (let i = 0;
 function pack() {
   const dug = new Uint16Array(NV), fr = new Uint16Array(NV), gr = new Uint16Array(NV), ly = Uint16Array.from(LY, (h, k) => Math.min(65535, h * (k % 4 === 1 ? 100 : 1000))); // millimetres and cents, rounded down so the layers never hold more than the column
   for (let i = 0; i < NV; i++) { dug[i] = Math.min(65535, Math.round((orig[i] - base[i]) * 1000)); fr[i] = Math.min(65535, Math.round(frock[i] * 1000)); gr[i] = Math.min(65535, Math.round(fgrav[i] * 1000)); }
-  return { seed: S.seed, season: S.season, cash: S.cash, loan: S.loan, sandbox: S.sandbox, up: S.up, fleet: S.fleet, spent: S.spent, land: S.land, offers: S.offers, flags: S.flags, deed: S.deed, stats: S.stats, tips: S.tips, step: S.step, dug: b64of(dug), fill: b64of(fill), frock: b64of(fr), fgold: b64of(fgold), wat: b64of(wat), trod: b64of(trod), gr: b64of(gr), ly: b64of(ly), sl: [SL.on, SL.x, SL.z, SL.yaw], pumps: PUMPS.map(p => [p.on, p.x, p.z, p.yaw]), belts: BELTS.map(b => [b.on, b.x, b.z, b.yaw]), pl: [PL.x, PL.z], st: STONES.map(packStone), job: S.job, jobN: S.jobN, ducks: S.ducks, crew: VEHS.filter(v => v.hand).map(v => [v.mid, v.crew.way.map(q => q.map(n => +n.toFixed(3)))]) };
+  return { seed: S.seed, season: S.season, cash: S.cash, loan: S.loan, sandbox: S.sandbox, up: S.up, fleet: S.fleet, spent: S.spent, land: S.land, offers: S.offers, flags: S.flags, built: S.built, deed: S.deed, stats: S.stats, tips: S.tips, step: S.step, dug: b64of(dug), fill: b64of(fill), frock: b64of(fr), fgold: b64of(fgold), wat: b64of(wat), trod: b64of(trod), gr: b64of(gr), ly: b64of(ly), sl: [SL.on, SL.x, SL.z, SL.yaw], pumps: PUMPS.map(p => [p.on, p.x, p.z, p.yaw]), belts: BELTS.map(b => [b.on, b.x, b.z, b.yaw]), pl: [PL.x, PL.z], st: STONES.map(packStone), job: S.job, jobN: S.jobN, ducks: S.ducks, crew: VEHS.filter(v => v.hand).map(v => [v.mid, v.crew.way.map(q => q.map(n => +n.toFixed(3)))]) };
 }
 const packStone = q => [q.x, q.y, q.z, q.r, q.q.x, q.q.y, q.q.z, q.q.w].map(n => +n.toFixed(3)), fitStone = ([x, y, z, r, a, b, c, w]) => ({ x, y, z, r, q: { x: a, y: b, z: c, w } });
 function save(key = SAVE_KEY) { try { localStorage.setItem(key, JSON.stringify(pack())); } catch (e) { console.warn('save failed', e); } }
@@ -1987,7 +2046,7 @@ function unpack(d) {
   Object.assign(S, { seed: d.seed, season: d.season, cash: d.cash, loan: d.loan || 0, sandbox: !!d.sandbox, flags: d.flags || [], deed: !!d.deed, stats: Object.assign(S.stats, d.stats), tips: d.tips || {}, step: d.step | 0, land: d.land, offers: d.offers });
   { // the gear. A save from before machines were bought one at a time holds a tier for each kind of machine, and no count of what was paid.
     const up = d.up || {}, fleet = d.fleet || [['mini', 'ex', 'shovel'][up.dig - 2], ['truck', 'truck2'][up.haul - 2], ['dozer', 'dozer2', 'dozer3'][up.dozer - 1]];
-    S.fleet = fleet.filter(MACH_OF).slice(0, FLEET_MAX); for (const c of CAT) S.up[c.k] = clamp(up[c.k] | 0, 0, c.tiers.length - 1);
+    S.fleet = fleet.filter(MACH_OF).slice(0, FLEET_MAX); for (const c of CAT) S.up[c.k] = clamp(up[c.k] | 0, 0, c.many ? MANY : c.tiers.length - 1);
     S.spent = +d.spent || S.fleet.reduce((a, id) => a + MACH_OF(id).c, 0) + CAT.reduce((a, c) => a + c.tiers.slice(1, S.up[c.k] + 1).reduce((b, t) => b + t.c, 0), 0);
   }
   genWorld();
@@ -1999,12 +2058,13 @@ function unpack(d) {
   }
   if (d.wat) { const w = new Float32Array(unb64(d.wat).buffer); if (w.length === NV) { wat.set(w); wqx.fill(0); wqz.fill(0); wetBox(); } }
   if (d.trod) { const w = unb64(d.trod); if (w.length === NV) trod.set(w); }
-  S.crew = d.crew; S.ducks = Array.isArray(d.ducks) ? d.ducks.filter(q => Array.isArray(q) && q.every(Number.isFinite)) : []; S.jobN = d.jobN | 0; { const j = d.job; S.job = j && JOBS[j.k] && [j.x0, j.z0, j.x1, j.z1, j.y, j.pay, j.pct].every(Number.isFinite) && j.x0 > 1 && j.z0 > 1 && j.x1 < LX - 1 && j.z1 < LZ - 1 && j.x0 < j.x1 && j.z0 < j.z1 ? j : null; }
+  S.crew = d.crew; S.ducks = Array.isArray(d.ducks) ? d.ducks.filter(q => Array.isArray(q) && q.every(Number.isFinite)) : []; S.jobN = d.jobN | 0; { const good = j => j && JOBS[j.k] && [j.x0, j.z0, j.x1, j.z1, j.y].every(Number.isFinite) && j.x0 > 1 && j.z0 > 1 && j.x1 < LX - 1 && j.z1 < LZ - 1 && j.x0 < j.x1 && j.z0 < j.z1, j = d.job; S.job = good(j) && Number.isFinite(j.pay) && Number.isFinite(j.pct) ? j : null;
+    pub.fill(0); S.built = (Array.isArray(d.built) ? d.built.slice(0, 60) : []).filter(good).map(b => { const o = { k: b.k, x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1, y: b.y, b: WHY[b.b] ? b.b : '' }; if (b.hl && [b.x, b.z, b.yaw, b.hl, b.hw, b.s].every(Number.isFinite)) Object.assign(o, { x: b.x, z: b.z, yaw: b.yaw, hl: b.hl, hw: b.hw, s: b.s, at: -99 }); handOver(o); return o; }); }
   if (d.sl) { [SL.on, SL.x, SL.z, SL.yaw] = d.sl; SL.big = S.up.sluice >= 2; SITE = null; } 
   if (Array.isArray(d.st)) { STONES.length = 0; for (const s of d.st.slice(0, 40)) if (Array.isArray(s) && s.length === 8 && s.every(Number.isFinite) && s[0] > 0 && s[0] < LX && s[2] > 0 && s[2] < LZ) STONES.push({ ...fitStone(s), b: null, held: false, hp: 1, mv: false }); }
   else for (const q of STONES) if (!rooted({ x: q.x, z: q.z, in: true })) q.r = 0; // a save from before there were boulders: none where the ground has been worked
-  PUMPS.length = 0; for (const p of Array.isArray(d.pumps) ? d.pumps.slice(0, 4) : d.pu ? [d.pu] : []) if (Array.isArray(p) && [p[1], p[2], p[3]].every(Number.isFinite)) PUMPS.push(Object.assign(newPump(), { on: !!p[0], x: p[1], z: p[2], yaw: p[3] })); // d.pu: a save from when there was one pump
-  BELTS.length = 0; for (const b of Array.isArray(d.belts) ? d.belts.slice(0, 4) : []) if (Array.isArray(b) && [b[1], b[2], b[3]].every(Number.isFinite)) BELTS.push(Object.assign(newBelt(), { on: !!b[0], x: b[1], z: b[2], yaw: b[3] }));
+  PUMPS.length = 0; for (const p of Array.isArray(d.pumps) ? d.pumps.slice(0, MANY) : d.pu ? [d.pu] : []) if (Array.isArray(p) && [p[1], p[2], p[3]].every(Number.isFinite)) PUMPS.push(Object.assign(newPump(), { on: !!p[0], x: p[1], z: p[2], yaw: p[3] })); // d.pu: a save from when there was one pump
+  BELTS.length = 0; for (const b of Array.isArray(d.belts) ? d.belts.slice(0, MANY) : []) if (Array.isArray(b) && [b[1], b[2], b[3]].every(Number.isFinite)) BELTS.push(Object.assign(newBelt(), { on: !!b[0], x: b[1], z: b[2], yaw: b[3] }));
   if (d.pl) { [PL.x, PL.z] = d.pl; PL.set = true; }
   changed = glAll = true; box[0] = box[2] = 0; box[1] = NX; box[3] = NZ; // the whole map is new: flush() builds its collider again
   return true;
@@ -2026,7 +2086,7 @@ function freshet(R = 9) {
   tailBuried = false; lookSite(); return sum;
 }
 function startSeason() {
-  G.sold += S.gold; S.gold = 0; S.tail = S.wash = S.pay = 0; S.t = SEASON_LEN; S.warned = S.storm = 0; S.wages = 0; S.jobT = 30; if (S.job && S.job.pct < 0.15) S.job = null; // a job nobody has begun gives way to another
+  G.sold += S.gold; S.gold = 0; S.tail = S.wash = S.pay = 0; S.t = SEASON_LEN; S.warned = S.storm = 0; S.wages = S.adv = 0; S.jobT = 30; if (S.job && S.job.pct < 0.15) S.job = null; // a job nobody has begun gives way to another
   S.price = Math.round(OZ * (0.9 + mulberry(S.seed + S.season * 977)() * 0.25) / 10) * 10;
   // Winter settles the claim: loose dirt packs down where it lies. Machines and the miners stay where they stood.
   while (balls.length) packBall(0);
@@ -2050,23 +2110,26 @@ function endSeason() {
   while (S.intN < 4) accrue();
   const lease = leaseNow(), rev = S.gold * saleMult(), pay = loanDue(), int = S.int, wages = Math.round(S.wages), net = rev - lease - pay - wages;
   S.cash += net; S.loan -= pay; if (S.loan < 1) S.loan = 0; S.int = 0; S.intN = 0;
+  const short = Math.max(0, -S.cash), covered = short > 0 && S.loan + short <= creditFor(S.season); if (covered) { S.loan += short; S.cash = 0; } // the bank lends what is short, as far as it lends at all
   let h = '<h2>Freeze-up — Season ' + S.season + '</h2><p class="sub">The creek is icing over. Time to settle up.</p><table class="ledger">';
-  h += row('Gold recovered', ozs(S.gold));
+  h += row('Gold recovered', ozs(S.gold + S.adv / saleMult()));
   h += row('Gold price', money(S.price) + ' / oz');
   if (S.tail >= 1) h += row('Washed ' + Math.round(S.tail) + ' yards. The dirt paid', perYd(S.wash / S.tail));
+  if (S.adv) h += row('Sold at the assay office, and paid to you there', '<span class="pos">' + money(S.adv) + '</span>');
   h += row('Sale', '<span class="pos">' + money(rev) + '</span>');
-  if (pay > 0) h += row('The bank: ' + money(int) + ' interest and a tenth of the balance · ' + (S.loan > 0 ? money(S.loan) + ' still owed' : 'loan cleared'), '<span class="neg">' + money(-pay) + '</span>');
+  if (pay > 0) h += row('The bank: ' + money(int) + ' interest and a tenth of the balance · ' + (S.loan > 0 ? money(S.loan - (covered ? short : 0)) + ' still owed' : 'loan cleared'), '<span class="neg">' + money(-pay) + '</span>');
   if (wages) h += row('Wages of the hired drivers', '<span class="neg">' + money(-wages) + '</span>');
   h += S.sandbox ? row('Lease on the claim', 'none: sandbox') : S.deed ? row('Lease on the claim', 'none: deed held') : row('Lease on the claim', '<span class="neg">' + money(-lease) + '</span>');
-  h += row('Season profit', '<span class="' + (net >= 0 ? 'pos' : 'neg') + '">' + money(net) + '</span>', 'tot');
+  h += row('Season profit', '<span class="' + (net + S.adv >= 0 ? 'pos' : 'neg') + '">' + money(net + S.adv) + '</span>', 'tot');
+  if (covered) h += row('The bank lends you what is short. You owe it ' + money(S.loan) + ' now', '<span class="pos">' + money(short) + '</span>');
   h += row('Cash in the bank', money(S.cash)) + '</table>';
-  if (S.cash < 0) {
-    S.mode = 'over'; try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
-    h += '<p><b>You could not pay what you owe.</b> The claim goes back to the landowner. You lasted ' + S.season + ' season' + (S.season > 1 ? 's' : '') + ' and pulled ' + ozs(S.stats.career) + ' out of the ground.</p><div class="btns"><button class="btn" id="mA">Stake a new claim</button></div>';
+  if (S.cash < 0 && !covered) {
+    S.mode = 'over'; if (!testing) try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+    h += '<p><b>You could not pay what you owe, and the bank lends no more.</b> The claim goes back to the landowner. You lasted ' + S.season + ' season' + (S.season > 1 ? 's' : '') + ' and pulled ' + ozs(S.stats.career) + ' out of the ground.</p><div class="btns"><button class="btn" id="mA">Stake a new claim</button></div>';
     showModal(h); $('mA').onclick = () => location.reload();
     return;
   }
-  h += '<p class="sub">' + (net > lease ? 'A fine season. Spend it wisely.' : net >= 0 ? 'You made the lease. Better ground and better gear will make the next one easier.' : 'A losing season, covered from savings. Find richer ground.') + '</p>';
+  h += '<p class="sub">' + (net + S.adv > lease ? 'A fine season. Spend it wisely.' : net + S.adv >= 0 ? 'You made the lease. Better ground and better gear will make the next one easier.' : covered ? 'A losing season, and the bank carried you through it. It lends up to ' + money(creditFor(S.season + 1)) + ' next season. Beyond that the claim is gone.' : 'A losing season, covered from savings. Find richer ground.') + '</p>';
   h += '<div class="btns"><button class="btn" id="mA">Open the supply catalog</button></div>';
   showModal(h); $('mA').onclick = () => { S.season++; openShop(true); };
 }
@@ -2083,7 +2146,7 @@ function openShop(between) {
     + '<div class="tabs">' + [...SHOP.map(q => q[0]), 'Town'].map(q => '<button class="tab">' + q + '</button>').join('') + '<button class="btn" id="mA"' + (between && NET.role === 'guest' ? ' disabled>The host starts the season' : '>' + (between ? 'Start season ' + S.season : 'Back to work')) + '</button></div></div>';
   const tag = (t, on) => '<span class="tag' + (on ? ' on' : '') + '">' + t + '</span>', sell = (key, c, off) => '<button class="btn" data-buy="' + key + '"' + (off || S.cash < c ? ' disabled' : '') + '>' + money(c) + '</button>';
   const item = (pic, name, right, desc, cls = '') => '<div class="item' + cls + '">' + pic + '<div><div class="row"><b>' + name + '</b>' + right + '</div><div class="sub">' + desc + '</div></div></div>';
-  const full = S.fleet.length >= FLEET_MAX;
+  const full = S.fleet.length >= FLEET_MAX, mine = (n, key, c) => n ? '<div class="row">' + tag(n + ' on the claim', 1) + '<button class="btn ghost" data-buy="s:' + key + '">Sell ' + (n > 1 ? 'one ' : '') + money(c / 2) + '</button></div>' : '';
   for (const [, ...ks] of SHOP) {
     h += '<section><div class="grid">' + (full && KIND[ks[0]] ? '<div class="sub wide">The claim has room for ' + FLEET_MAX + ' machines, and it is full.</div>' : '');
     for (const k of ks) {
@@ -2093,12 +2156,12 @@ function openShop(between) {
         continue;
       }
       if (KIND[k]) { // a kind of machine: every model of it, and how many of each stand on the claim
-        h += '<div class="card"><h3>' + KIND[k].name + '</h3><div class="items">' + MACH.filter(m => m.kind === k).map(m => { const n = S.fleet.filter(id => id === m.id).length; return item(icon(k, m.tier), m.n, sell('m:' + m.id, m.c, full), (n ? '<div class="row">' + tag(n + ' on the claim', 1) + '<button class="btn ghost" data-buy="s:' + m.id + '">Sell ' + (n > 1 ? 'one ' : '') + money(m.c / 2) + '</button></div>' : '') + m.d); }).join('') + '</div></div>';
+        h += '<div class="card"><h3>' + KIND[k].name + '</h3><div class="items">' + MACH.filter(m => m.kind === k).map(m => { const n = S.fleet.filter(id => id === m.id).length; return item(icon(k, m.tier), m.n, sell('m:' + m.id, m.c, full), mine(n, m.id, m.c) + m.d); }).join('') + '</div></div>';
         continue;
       }
       // a line of gear: every step of it. The first is what the claim has to begin with.
       const cat = CAT.find(c => c.k === k), lv = S.up[k], locked = cat.req && !cat.req(), t0 = cat.tiers[0];
-      h += '<div class="card"><h3>' + cat.name + '</h3><div class="sub">' + (t0.n === 'None' ? '' : '<b>' + t0.n + '.</b> ') + t0.d + '</div><div class="items">' + cat.tiers.slice(1).map((t, i) => { const n = i + 1;
+      h += '<div class="card"><h3>' + cat.name + '</h3><div class="sub">' + (t0.n === 'None' ? '' : '<b>' + t0.n + '.</b> ') + t0.d + '</div><div class="items">' + cat.tiers.slice(1).map((t, i) => { const n = i + 1; if (cat.many) return item(icon(k, 1), t.n, sell(k + ':1', t.c, lv >= MANY), mine(lv, k, t.c) + t.d);
         const over = cat.tiers.slice(lv + 1, n).map(q => q.n); // the steps a buyer of this one passes over: the price counts them
         return item(icon(k, n, n > lv && locked), t.n, n > lv ? sell(k + ':' + n, stepCost(cat, n), locked) : tag(n === lv ? 'Owned' : 'Have better', n === lv), n > lv && locked ? cat.reqMsg : t.d + (n > lv && over.length ? ' <i>The price counts the ' + over.join(' and the ') + '.</i>' : ''), n < lv ? ' past' : ''); }).join('') + '</div></div>';
     }
@@ -2150,6 +2213,11 @@ function buy(k) {
     S.cash -= m.c; S.spent += m.c; S.fleet.push(m.id); sfx('buy'); applyUpgrades(); return true;
   }
   if (k.startsWith('s:')) { // a machine sold back, at half its price: what it counts for in the outfit anyway. What it carried stays on the claim.
+    const g = CAT.find(c => c.many && c.k === k.slice(2));
+    if (g) { // a pump or a belt: one not set down, or else the last bought
+      if (!S.up[g.k]) return false; const n = g.many.findIndex(p => !p.on), [q] = g.many.splice(n < 0 ? g.many.length - 1 : n, 1); if (q.load) spill(q.x, q.z, q.load);
+      for (const p of PLAYERS) p.placing = null; S.up[g.k]--; S.cash += g.tiers[1].c / 2; S.spent = Math.max(0, S.spent - g.tiers[1].c); sfx('buy'); return true;
+    }
     const m = MACH_OF(k.slice(2)), mine = m ? VEHS.filter(v => v.mid === m.id) : []; if (!mine.length) return false;
     const v = mine.find(q => !driverOf(q)) || mine[0]; spill(v.x, v.z, v.load);
     removeVeh(v); S.fleet.splice(S.fleet.indexOf(m.id), 1); S.cash += m.c / 2; S.spent = Math.max(0, S.spent - m.c); sfx('buy'); return true;
@@ -2158,9 +2226,9 @@ function buy(k) {
     const o = /^p:\d{1,4}$/.test(k) && S.offers.find(q => q.n === +k.slice(2)); if (!o || S.cash < o.c) return false;
     S.cash -= o.c; S.spent += o.c; S.offers = S.offers.filter(q => q !== o); S.land.push(o); stake(); sfx('buy'); return true;
   }
-  const [ck, ns] = k.split(':'), n = +ns, cat = CAT.find(c => c.k === ck), t = cat && Number.isInteger(n) && n > S.up[ck] ? cat.tiers[n] : null; // a line of gear: any step above the one owned
-  const c = t ? stepCost(cat, n) : 0; if (!t || S.cash < c || cat.req && !cat.req()) return false;
-  S.cash -= c; S.spent += c; S.up[ck] = n; sfx('buy'); applyUpgrades(); return true;
+  const [ck, ns] = k.split(':'), n = +ns, cat = CAT.find(c => c.k === ck), t = !cat ? null : cat.many ? n === 1 && S.up[ck] < MANY && cat.tiers[1] : Number.isInteger(n) && n > S.up[ck] && cat.tiers[n]; // a line of gear: any step above the one owned, or one more of what there can be many of
+  const c = !t ? 0 : cat.many ? t.c : stepCost(cat, n); if (!t || S.cash < c || cat.req && !cat.req()) return false;
+  S.cash -= c; S.spent += c; S.up[ck] = cat.many ? S.up[ck] + 1 : n; sfx('buy'); applyUpgrades(); return true;
 }
 function showRetire() {
   const e = estate(), score = Math.round(e - RETIRE), best = bestScore();
@@ -2176,20 +2244,21 @@ function showRetire() {
 // The keys: what each one does, and what you must own before it has a use. The title shows the first ten, the help page all that apply.
 const HELP = [
   ['W A S D', 'walk · in a machine W and S drive, A and D turn'], ['Mouse', 'aims the shovel, or the arm of a machine'], ['Left mouse', 'dig'], ['Right mouse', 'pour out what you carry'],
-  ['F', 'scoop up loose dirt'], ['Q', 'prospect the ground here'], ['E', 'pan at the water, get in or out of a machine'], ['B', 'supply catalog'], ['Z / X', 'turn the view · the mouse wheel zooms'], ['Esc', 'all the keys · end the season early'],
-  ['C', 'see through ground that hides you, on or off'], ['The county sign', 'an optional job on your ground, paid the moment it is done: red is to be cut, blue to be filled, green is right'],
+  ['F', 'scoop up loose dirt'], ['Q', 'prospect the ground here'], ['E', 'pan at the water, get in or out of a machine'], ['B', 'supply catalog'], ['Z / X', 'turn the view · the mouse wheel zooms, with Shift held in a dozer'], ['Esc', 'all the keys · end the season early'],
+  ['C', 'see through ground that hides you, on or off'], ['E at the assay office', 'sell the gold in the poke for cash in hand', () => S.built.some(b => b.b === 'assay office')], ['The county sign', 'an optional job on your ground, paid the moment it is done: red is to be cut, blue to be filled, green is right. The county keeps that ground and builds on it'],
   ['H', 'empty-handed: hop between the sluice and your diggings', () => S.up.sluice], ['T', 'move the sluice: wheel turns it, click sets it down', () => S.up.sluice], ['P', 'move the pump, the same way', () => S.up.pump], ['V', 'set down or move a conveyor belt, the same way', () => S.up.belt],
   ['K', 'on foot: set a charge on a three-second fuse', () => S.up.powder], ['R', 'recover a stuck machine to firm ground', () => S.fleet.length], ['H in a machine', 'hire a driver: make the trip once, or in an excavator or a dragline dig and dump one bucket, press H again, and the driver repeats it', () => S.fleet.some(id => CREWED[MACH_OF(id).kind])],
-  ['In the excavator', 'left mouse digs, right mouse dumps · left mouse on a boulder lifts it in an empty bucket', () => owns('ex')], ['Q in the excavator', 'swap bucket and rock breaker', () => owns('ex') && S.up.breaker], ['F in the mini excavator', 'hold to lower the blade and push', () => S.fleet.includes('mini')],
-  ['In the dragline', 'hold left mouse to drop the bucket and pull it in, swing, and right mouse lets the dirt go', () => owns('drag')], ['G in the excavator or dragline', 'hold the floor: the bucket cuts no deeper than the ground it is over now', () => owns('ex') || owns('drag')],
-  ['In the truck', 'click tips the bed', () => owns('truck')], ['In the dozer', 'left mouse drops the blade to cut, right raises it to spread, backing up smooths · Q drops the ripper', () => owns('dozer')], ['In the scraper', 'left mouse shaves the ground into the bowl as you drive, right lays it in a strip', () => owns('scraper')],
-  ['G in the dozer or scraper', 'hold the edge to a grade: level, then a ramp down from where you are, a ramp up, and off', () => owns('dozer') || owns('scraper')], ['In the loader', 'left mouse lowers the bucket to scoop loose dirt, right lifts and tips it', () => owns('loader')],
+  ['In the excavator', 'left mouse digs, right mouse dumps · left mouse on a boulder lifts it in an empty bucket', () => owns('ex')], ['Q in the excavator', 'swap bucket and rock breaker', () => owns('ex') && S.up.breaker], ['F in the mini excavator', 'hold to lower the blade and push · the mouse wheel sets how low', () => S.fleet.includes('mini')],
+  ['In the dragline', 'hold left mouse to drop the bucket and pull it in, swing, and right mouse lets the dirt go', () => owns('drag')], ['G in the excavator or dragline', 'hold the floor: the bucket cuts no deeper than the ground it is over now · the mouse wheel moves the floor', () => owns('ex') || owns('drag')],
+  ['In the truck', 'click tips the bed', () => owns('truck')], ['In the dozer', 'left mouse drops the blade to cut, right raises it to spread, the mouse wheel sets the height it rides at, backing up smooths · Q drops the ripper', () => owns('dozer')], ['In the scraper', 'left mouse shaves the ground into the bowl as you drive, right lays it in a strip', () => owns('scraper')],
+  ['G in the dozer or scraper', 'hold the edge to a grade: level, then a ramp down from where you are, a ramp up, and off · the mouse wheel moves the grade up and down', () => owns('dozer') || owns('scraper')], ['In the loader', 'left mouse lowers the bucket to scoop loose dirt, right lifts and tips it', () => owns('loader')],
   ['In the monitor', 'the nozzle follows the mouse, left mouse throws the jet', () => owns('mon')], ['In the dredge', 'left mouse runs the bucket ladder', () => owns('dredge')]];
 const keyTable = rows => '<div class="keys">' + rows.map(k => '<div><kbd>' + k[0] + '</kbd> ' + k[1] + '</div>').join('') + '</div>';
 function showHelp() {
   if (S.mode !== 'play') return; S.mode = 'help';
-  showModal('<h2>How a season goes</h2><p><b>Prospect</b> to find rich ground. <b>Dig</b> it. <b>Haul</b> it to water. <b>Wash</b> it for gold, with a pan at the creek or in the hopper of a sluice. Cover the lease before freeze-up and spend the profit on bigger iron.</p>' + keyTable(HELP.filter(k => !k[2] || k[2]())) + '<p class="sub">Each machine you buy adds its keys here. They also stand at the foot of the screen while you sit in it.</p>' + (NET.role ? '<p style="margin-top:14px"><b>Invite miners.</b> Up to four work one claim. Send the others this link: <input id="mL" readonly style="width:100%;font:13px ui-monospace,Menlo,monospace;padding:6px;margin-top:4px" value="' + joinLink() + '"></p>' : '') + (NET.role ? '' : '<p style="margin-top:14px"><b>Invite miners.</b> Up to four work one claim. Name the room, or leave it blank for a random one: <input id="mR" maxlength="32" placeholder="room name" style="width:16em;font:13px ui-monospace,Menlo,monospace;padding:6px"></p>') + '<div class="btns"><button class="btn" id="mA">Back to work</button><button class="btn ghost" id="mI">' + (NET.role ? 'Copy the join link' : 'Invite miners') + '</button>' + (NET.role === 'guest' ? '' : '<button class="btn ghost" id="mE">End the season now</button>') + '</div>');
+  showModal('<h2>How a season goes</h2><p><b>Prospect</b> to find rich ground. <b>Dig</b> it. <b>Haul</b> it to water. <b>Wash</b> it for gold, with a pan at the creek or in the hopper of a sluice. Cover the lease before freeze-up and spend the profit on bigger iron.</p>' + keyTable(HELP.filter(k => !k[2] || k[2]())) + '<p class="sub">Each machine you buy adds its keys here. They also stand at the foot of the screen while you sit in it.</p><p><label><b>Sound</b> <input type="range" id="mV" min="0" max="1" step="0.05" value="' + loud + '" style="width:200px;vertical-align:middle;margin-left:10px;accent-color:#2b2018"></label></p>' + (NET.role ? '<p style="margin-top:14px"><b>Invite miners.</b> Up to four work one claim. Send the others this link: <input id="mL" readonly style="width:100%;font:13px ui-monospace,Menlo,monospace;padding:6px;margin-top:4px" value="' + joinLink() + '"></p>' : '') + (NET.role ? '' : '<p style="margin-top:14px"><b>Invite miners.</b> Up to four work one claim. Name the room, or leave it blank for a random one: <input id="mR" maxlength="32" placeholder="room name" style="width:16em;font:13px ui-monospace,Menlo,monospace;padding:6px"></p>') + '<div class="btns"><button class="btn" id="mA">Back to work</button><button class="btn ghost" id="mI">' + (NET.role ? 'Copy the join link' : 'Invite miners') + '</button>' + (NET.role === 'guest' ? '' : '<button class="btn ghost" id="mE">End the season now</button>') + '</div>');
   $('mA').onclick = () => { hideModal(); S.mode = 'play'; };
+  $('mV').oninput = () => setLoud(+$('mV').value); $('mV').onchange = () => SFX.gold(8); // a note to judge it by
   $('mI').onclick = () => {
     if (!NET.role) { NET.room = roomName($('mR').value); netOpen(); hideModal(); S.mode = 'play'; return; } // this browser hosts from here on; the toast gives the link
     $('mL').select(); const ok = () => { $('mI').textContent = 'Copied'; }; // a page served over plain http on a LAN has no clipboard: the link stands selected to copy by hand
@@ -2239,43 +2308,62 @@ function layOut() {
 const firstRig = k => VEHS.find(v => v.kind === k);
 function tickStep() { // on to the next step when the last is done, or when the miner has gone past it another way
   const e = firstRig('ex'), t = firstRig('truck'); if (!e || !t || !S.up.sluice || S.season > 1) { S.step = 0; return; }
-  const fed = S.tail > 3 || HOP.v > 5 * YDV, done = [0, PLAYERS.some(p => p.veh === e) || e.hand || fed, t.load.v >= STEP_YD * YDV || fed, e.hand || fed, fed, t.hand || S.tail > 60, S.gold * saleMult() >= dues()];
+  const fed = S.tail > 3 || HOP.v > 5 * YDV, done = [0, PLAYERS.some(p => p.veh === e) || e.hand || fed, t.load.v >= STEP_YD * YDV || fed, e.hand || fed, fed, t.hand || S.tail > 60, earned() >= dues()];
   if (S.step === 4 && !fed && t.load.v < 2 * YDV && !e.hand) S.step = 2; // tipped out somewhere else
   while (S.step && done[S.step]) { if (++S.step > (S.sandbox ? 5 : 6)) { S.step = 0; if (!S.sandbox) toast('<b>What you owe is covered.</b> The gold you wash from here on is yours: more machines, more ground, or a start on paying off the bank.', 8000, 1); } sfx('nugget'); }
 }
 // Moving on: the first two seasons, when a yard pays less than the drivers cost or nobody digs. It points only at what a miner can see: the best sample still in the ground, or else specks nobody has sampled.
-const WORTH = 15, SET = 4.4, BESIDE = 6.2; // dollars a foot worth a move; how near a digger stands to its pay, and to its truck
-let next = null, nextT = -9;
-function nextPay() { // looked for once a second
-  if (Math.abs(S.time - nextT) < 1) return next; nextT = S.time; next = null; const e = firstRig('ex') || PL, far = (x, z) => Math.hypot(x - e.x, z - e.z) + ((z > creekZ(x)) === (e.z > creekZ(e.x)) ? 0 : 15); let b = -1e9;
-  const lot = (i, x, z) => own[i] ? null : S.offers.find(o => o === lotAt(x, z)); // null: your own. undefined: not for sale
-  for (const f of S.flags) { const i = nearI(f.x, f.z), d = Math.hypot(f.x - e.x, f.z - e.z), o = lot(i, f.x, f.z), w = f.v - far(f.x, f.z) + (d < SET ? 1e3 : 0) - (o ? 10 + o.c / 100 : 0); if (f.v >= WORTH && o !== undefined && depthOf(i) < 1.2 && w > b) { b = w; next = { x: f.x, z: f.z, v: f.v, lot: o }; } }
-  if (!next) for (let ix = 4; ix < NX - 3; ix += 4) for (let iz = 4; iz < NZ - 3; iz += 4) { // s: how wide the specks spread. The tight ones by a boulder are a pocket: hand work
+const WORTH = 15, SET = 3.6, BESIDE = 5.6; // dollars a foot worth a move; how near a digger stands to its pay, and to its truck
+let next = null, nextT = -9, stay = 0; // stay: what the place still promises where a crew is at work
+// What a sample still promises: the dollars a crew can clear there, digging down band by band through its core. The hole gets wider as it gets deeper, no driver digs under water, and a move takes a while.
+const CREW = 0.4, MOVE = 75; // yards a second an excavator and a truck bring in, and the seconds it takes to set them up in a new place
+function promise(f, here) {
+  const i = nearI(f.x, f.z), down = Number.isFinite(f.y) ? f.y - base[i] : depthOf(i), dry = S.up.pump ? 5 : 2 * (base[i] + down - WT[(i / VZ) | 0] + FLOOD), a = Math.max(0, Math.round(down * 2)), c = Array.isArray(f.s) && f.s.length ? f.s : Array.isArray(f.c) && f.c.length ? f.c : Array(5).fill(f.v), most = CREW * (S.t - (here ? 0 : MOVE)); let b = 0;
+  for (let n = a + 1; n <= Math.min(5, dry); n++) { let yd = 0, g = 0; for (let k = a; k < n; k++) { const y = 2.5 * (2.6 + 0.3 * (n - k - 0.5)) ** 2; yd += y; g += y * c[k]; } b = Math.max(b, (g / 1.225 * REC.sluice * saleMult() - 3 * yd) * (yd > most ? 0.5 : 1)); } // 3: wages a yard. What freeze-up cuts short is half done, and waits for next season
+  return b;
+}
+const spare = () => S.cash + S.gold * saleMult() + creditFor(S.season) - S.loan - dues() - 1.4 * S.t; // what may go into a lot, with freeze-up still paid for and two drivers working until then
+function nextPay() { // looked for once a second. best: the best sample so far, kept while there are more specks to try
+  if (Math.abs(S.time - nextT) < 1) return next; nextT = S.time; const was = next; next = null; const e = firstRig('ex') || PL, far = (x, z) => Math.hypot(x - e.x, z - e.z) + ((z > creekZ(x)) === (e.z > creekZ(e.x)) ? 0 : 15); const crew = VEHS.some(q => q === e && q.on > 0) && (firstRig('truck') || e).on > 0; let b = 150, tries = 0; stay = 0;
+  const lot = (i, x, z) => own[i] ? null : S.offers.find(o => o === lotAt(x, z)), fee = o => o ? 5 + o.c / 50 : 0; // lot: null is your own, undefined is not for sale
+  const wide = i => { let s = 0; for (let a = -4; a <= 4; a += 2) for (let c = -4; c <= 4; c += 2) s += gsurf[i + a * VZ + c] > 1.5 ? 1 : 0; return s; }; // how wide the specks spread, 0 to 25
+  for (const f of S.flags) {
+    const i = nearI(f.x, f.z), d = Math.hypot(f.x - e.x, f.z - e.z), o = lot(i, f.x, f.z), here = d < SET || !!was && was.v > 0 && was.x === f.x && was.z === f.z, v = promise(f, here); if (d < 45 && depthOf(i) < 0.3) tries++; if (!v || o === undefined || !here && v < 400 || o && o.c > spare()) continue; if (crew && d < 6 && (d < 5 && depthOf(i) > 0.3 || e.crew && e.crew.way.some(q => q[3] === 1 && Math.hypot(q[0] - f.x, q[1] - f.z) < 3))) { stay = Math.max(stay, v); continue; } // less than $400 is not worth the move, and a sample beside the driver's cut is the same pit. here: the excavator stands at it, or is on its way
+    const w = v - 5 * far(f.x, f.z) - (o ? o.c : 0) + (here ? 400 : 0); if (w > b) { b = w; next = { x: f.x, z: f.z, v: f.v, pay: v, lot: o, here }; } } // a lot has to pay for itself
+  if (next && (b > 1000 || tries > 3 || next.here)) return next; const best = next; b = -1e9;
+  for (let ix = 4; ix < NX - 3; ix += 4) for (let iz = 4; iz < NZ - 3; iz += 4) {
     const i = vi(ix, iz), x = ix * CS, z = iz * CS; if (gsurf[i] < 1.5 || fill[i] > 0.05 || depthOf(i) > 0.1 || wat[i] > 0.03 || S.flags.some(f => Math.hypot(f.x - x, f.z - z) < 2.5)) continue;
-    let s = 0; for (let a = -4; a <= 4; a += 2) for (let c = -4; c <= 4; c += 2) s += gsurf[i + a * VZ + c] > 1.5 ? 1 : 0; if (s < 7 || STONES.some(q => q.r && Math.hypot(q.x - x, q.z - z) < q.r + 1)) continue; const o = lot(i, x, z), w = s - far(x, z) - (o ? 10 + o.c / 100 : 0); if (o !== undefined && w > b) { b = w; next = { x, z, v: 0, lot: o }; } }
+    if (crew && Math.hypot(x - e.x, z - e.z) < 6) continue; const s = wide(i); if (s < 7 || STONES.some(q => q.r && Math.hypot(q.x - x, q.z - z) < q.r + 1)) continue; // the tight ones by a boulder are a pocket: hand work
+    const o = lot(i, x, z), w = s - far(x, z) - fee(o); if (o !== undefined && !(o && o.c > spare()) && w > b && !(best && w < -25)) { b = w; next = { x, z, v: 0, lot: o, best }; } }
   return next;
 }
 function moveOn() { // say: the line for the coach; to: where the arrow points; show: a driver should be looking on
-  const e = firstRig('ex'), t = firstRig('truck'), v = PL.veh; if (S.season > 2 || S.step && S.step < 6 || !e || !t || !S.up.sluice || S.mode !== 'play') return null;
-  const P = nextPay(), dig = VEHS.some(q => DIGS[q.kind] && q.on > 0), cost = S.wages / Math.max(1, S.tail), poor = S.tail > 10 && S.pay * saleMult() < Math.max(3, cost), set = P && P.v && Math.hypot(e.x - P.x, e.z - P.z) < SET, te = Math.hypot(t.x - e.x, t.z - e.z);
+  const e = firstRig('ex'), t = firstRig('truck'), v = PL.veh; if (S.season > 2 || S.step && S.step < 6 || S.t < 40 || !e || !t || !S.up.sluice || S.mode !== 'play') return null;
+  const P = nextPay(), dig = VEHS.some(q => DIGS[q.kind] && q.on > 0), cost = S.wages / Math.max(1, S.tail), poor = S.tail > 10 && stay <= (P && P.pay || 150) && (S.pay * saleMult() < Math.max(3, cost) || P && P.v && P.pay > 200 + 1.5 * S.pay * saleMult() * CREW * S.t), set = P && P.v && Math.hypot(e.x - P.x, e.z - P.z) < SET, te = Math.hypot(t.x - e.x, t.z - e.z);
   const K = k => '<kbd>' + k + '</kbd>', B = s => '<b>' + s + '</b> ', q = v || PL, over = (o, h) => !v && nearVeh() === o ? null : [o.x, o.y + h, o.z], spot = P && [P.x, groundAt(P.x, P.z) + 0.6, P.z], out = v ? K('E') + ' gets you out of this one. ' : '', go = o => out + 'The ' + (o === e ? 'excavator' : 'truck') + ' stands ' + wayTo(o.x - q.x, o.z - q.z) + '. Climb in with ' + K('E') + '.';
-  if (!set && dig && !poor) return null; const why = B(dig ? 'The pay is dug out here: ' + perYd(S.pay) + '.' : 'Nobody digs now.');
+  if (!set && dig && !poor) return v || !P || P.v || S.t < 70 ? null : { say: 'The crew works on by itself. Look for the next pay meanwhile: walk to the yellow specks, <b>' + wayTo(P.x - q.x, P.z - q.z) + '</b>' + (P.lot ? ', on lot ' + P.lot.n + ', which is for sale' : '') + ', and press ' + K('Q') + (P.best ? '. Your best sample so far is ' + flagTxt(P.best.v) + '.' : ' to see what lies under them.'), to: spot, idle: 1 };
+  const why = B(dig ? 'The pay runs out here: ' + perYd(S.pay) + '.' : 'Nobody digs now.') + (P && P.best ? 'Your best sample is ' + flagTxt(P.best.v) + '. Try one more. ' : '');
   if (!P) return { say: why + 'No more specks show here or on the lots for sale. A detector or a drill finds what lies deeper: ' + K('B') + '.', to: null };
   if (!P.v) return { say: why + (v ? K('E') + ' gets you out. ' : '') + 'Walk to the yellow specks, <b>' + wayTo(P.x - q.x, P.z - q.z) + '</b>' + (P.lot ? ', on lot ' + P.lot.n + ', which is for sale at ' + money(P.lot.c) : '') + ', and press ' + K('Q') + ' to see what lies under them.', to: spot };
   if (P.lot) return { say: B('Good ground on lot ' + P.lot.n + ': ' + flagTxt(P.v) + '.') + 'The catalog, ' + K('B') + ', sells the lot for ' + B(money(P.lot.c)) + (S.cash < P.lot.c ? 'The bank lends you the rest there.' : ''), to: spot };
   if (!set) return v === e ? { say: B('Drive the excavator to your sample') + '(' + flagTxt(P.v) + '), ' + wayTo(P.x - e.x, P.z - e.z) + '. Stop where the arm reaches it.', to: spot } : { say: B('Good ground: ' + flagTxt(P.v) + '.') + 'Dig there next. ' + go(e), to: over(e, 3.4) };
-  if (!(e.on > 0) || poor && e.on > 90) { // set up beside good ground, and nobody digs it, or the driver digs past it
-    if (te > BESIDE && !(e.on > 0)) return v === t ? { say: B('Park the truck beside the excavator') + ', close enough for the arm, with its tail to the way out.', to: [e.x, e.y + 3.4, e.z] } : { say: B('Now bring the truck.') + go(t), to: over(t, 3.4) };
+  if (!(e.on > 0) || poor && e.on > 90 && depthOf(nearI(P.x, P.z)) < 0.3) { // set up beside good ground, and nobody digs it, or the driver digs past it
+    if (te > BESIDE && !(e.on > 0)) return v === t ? { say: '<b>Park the truck beside the excavator</b>, close enough for the arm, with its tail to the way out.', to: [e.x, e.y + 3.4, e.z] } : { say: B('Now bring the truck.') + go(t), to: over(t, 3.4) };
     return v !== e ? { say: B(e.on > 0 ? 'The driver digs past your sample: ' + perYd(S.pay) + '. Dig right at the flag.' : 'Back into the excavator.') + go(e), to: over(e, 3.4) } : e.shown ? { say: B('Press H.') + 'The driver has seen it and digs on here.', to: null, show: 1 } : { say: B('Show the driver one bucket.') + 'Dig at your sample, and dump it in the truck with <b>right click</b>.', to: e.load.v > 0.8 * e.cap ? over(t, 4.3) : spot, show: 1 };
   }
   if (t.on > 0 && !(t.say === 'waiting for a load' && te > BESIDE + 2)) return null;
   if (v !== t) return { say: B('The truck needs to learn the new way.') + go(t), to: over(t, 3.4) };
-  return t.shown ? { say: B('Press H.') + 'The driver has seen the trip and makes it from here on.', to: null, show: 1 } : { say: B(te > BESIDE + 2 && !(t.load.v > 0) ? 'Fetch a load from the excavator' : 'Back up to the hopper') + 'and hold <b>left click</b> to tip. The driver learns the way.', to: te > BESIDE + 2 && !(t.load.v > 0) ? [e.x, e.y + 3.4, e.z] : [SL.x, groundAt(SL.x, SL.z) + 2.4, SL.z], show: 1 };
+  if (t.shown) return { say: B('Press H.') + 'The driver has seen the trip and makes it from here on.', to: null, show: 1 };
+  const full = t.load.v > 0.3 * t.cap, seen = !!t.crew || te < BESIDE; // the trip is shown from the excavator on. A driver who looks on from halfway would wait for a load there
+  if (!full && te > BESIDE && !t.crew) return { say: '<b>Park the truck beside the excavator</b>, close enough for the arm, with its tail to the way out.', to: [e.x, e.y + 3.4, e.z] };
+  if (!full && te < BESIDE && e.on > 0) return { say: B('Wait for the load.') + 'The driver of the excavator fills the truck.', to: null, show: 1 };
+  return { say: B('Back up to the hopper') + 'and hold <b>left click</b> to tip. ' + (seen ? 'The driver learns the way.' : 'Then show the driver a whole trip from the excavator.'), to: [SL.x, groundAt(SL.x, SL.z) + 2.4, SL.z], show: seen ? 1 : 0 };
 }
 const flagTxt = v => '$' + v.toFixed(0) + '/ft';
 function guide() { // a driver looks on while you do what is to be repeated, and has the job when H is pressed
   const e = firstRig('ex'), t = firstRig('truck'); if (!e || !t) return;
-  e.shown = !!e.crew && !(e.on > 0) && [1, 2].every(k => e.crew.way.some(q => q[3] === k)); t.shown = !!t.crew && !(t.on > 0) && t.crew.way.some(q => q[3] & 1);
+  e.shown = !!e.crew && !(e.on > 0) && [1, 2].every(k => e.crew.way.some(q => q[3] === k)); t.shown = !!t.crew && !(t.on > 0) && t.crew.way.some(q => q[3] & 1 && Math.hypot(q[0] - SL.x, q[1] - SL.z) < 6.5); // tipped at the hopper, that is
+  if (!S.step && t.crew && !(t.on > 0) && !t.shown && t.load.v < 0.01 && t.crew.way.some(q => q[3] & 1)) t.crew = null; // tipped out on the way: no trip to repeat, so the driver starts to watch again beside the excavator
   for (const p of PLAYERS) { const v = p.veh; if (!v || v.crew || v.kept || v !== e && v !== t) continue; turn(p); if (S.step && S.step < 6 ? v === e ? S.step > 1 && S.step < 4 : S.step > 3 : (moveOn() || {}).show) hireKey(v); turn(ME); }
 }
 function stepMark() { // where the arrow points. Within reach of the machine the line at the miner says what E does, and the arrow is gone
@@ -2297,7 +2385,7 @@ function stepText() {
     if (S.step === 5) return v.shown ? B('Press H.') + 'The driver has seen the trip and makes it over and over, for ' + wage + '.' : B('Show the driver one trip.') + 'Drive from the excavator to the hopper, tip, and press ' + K('H') + '.';
     const d = Math.hypot(v.x - SL.x, v.z - SL.z); return d > 4.2 ? B('Hold S and back up to the hopper.') + K('A') + ' ' + K('D') + ' steer.' : B('Hold left click to tip the bed.') + 'The sluice washes the dirt and keeps the gold.';
   }
-  const due = dues(), got = S.gold * saleMult(), e0 = !(e.on > 0) && v !== e; return B(money(got) + ' of ' + money(due) + ' earned.') + (e0 ? 'Nobody digs now. Look for the next pay: walk to other yellow specks and press ' + K('Q') + ' to see what lies under them. Then bring the machines.' : 'The crew works on by itself. Look for the next pay meanwhile: walk to other yellow specks and press ' + K('Q') + ' to see what lies under them.');
+  const m = moveOn(), P = nextPay(), q = v || PL; return B(money(earned()) + ' of ' + money(dues()) + ' earned.') + (m ? m.say : P && P.v ? 'The crew works on by itself. When this pay runs out, the excavator goes to your best sample: ' + C(flagTxt(P.v)) + ', ' + wayTo(P.x - q.x, P.z - q.z) + '.' : 'The crew works on by itself.');
 }
 const washNote = () => { if (S.up.sluice || !S.fleet.length || owns('dredge')) return ''; const u = CAT.find(c => c.k === 'sluice'), c = stepCost(u, 1), left = creditFor(S.season) - S.loan; return '<b>Nothing you own washes dirt by the truckload.</b> A <b>' + u.tiers[1].n + '</b> does, for ' + money(c) + '.' + (S.cash < c && left >= 1 ? ' The bank still lends you ' + money(left) + '.' : ''); };
 function coachText() {
@@ -2305,30 +2393,31 @@ function coachText() {
   if (S.step && S.step < 6 && !PL.placing) return stepText();
   const v = PL.veh, wash = washNote() && washNote() + ' Press <kbd>B</kbd>. ';
   if (PL.placing) return FIX[PL.placing.k].coach + ' · <b>mouse wheel</b> turns it · <b>left click</b> sets it down · <b>right click</b> leaves it where it was. ' + (PL.placing.st && PL.placing.st.why ? '<b>' + PL.placing.st.why + '</b>' : FIX[PL.placing.k].yes);
-  { const p = lotAt(PL.x, PL.z); if (!v && !(p && held(p))) { // on ground that is not held: what it is, and what it would cost
+  const guided = !S.step && moveOn(); // in the middle of a move the way on comes before what the ground or a county job has to say
+  { const p = lotAt(PL.x, PL.z); if (!v && !(p && held(p)) && !(guided && !guided.idle)) { // on ground that is not held: what it is, and what it would cost
       if (!p) return '<b>Open ground</b>, not surveyed yet. Parcels are surveyed along the lines of your ground: buy out toward here and this comes up for sale. <kbd>Q</kbd> prospects it.';
       const q = lotInfo(p); return '<b>You are past your stakes.</b> Lot ' + p.n + ' is for sale: ' + q.area + ' m² of ' + q.plain + (q.creek ? ', with the creek through it' : '') + '. The catalog (<kbd>B</kbd>) asks <b>' + money(p.c) + '</b>. <kbd>Q</kbd> prospects it first.'; } }
   if (tailBuried && S.up.sluice) return '<b>The sluice tail is buried in tailings and the plant is choked</b>: it washes only as fast as the water cuts the heap away. Push the heap away with a dozer, a bucket or a shovel, or press <kbd>T</kbd> and set the sluice where its tail has more room.';
   if (S.up.sluice && parched() && HOP.v > 0) return '<b>The sluice has no water.</b> ' + SITE.why + ' Bring water to it by ditch or dam, or press <kbd>T</kbd> and set it down where there is some.';
   if (v && v.kind === 'ex' && S.time - v.wetT < 3) return '<b>Digging under water</b>: the bucket comes up half full' + (v.load.v >= v.cap * 0.5 - 1e-6 ? ', and it holds all it will. <b>Right click</b> dumps it.' : '.') + (S.up.pump ? ' Get out and press <kbd>P</kbd> to set the pump at the hole.' : ' A <b>Pump</b> empties the hole, or a ditch or a dam turns the water away.');
   if (v && v.kind === 'ex' && v.load.v >= v.cap - 1e-6) return '<b>Bucket full.</b> Swing it over ' + (owns('truck') ? 'the truck bed or ' : '') + (S.up.sluice ? 'the hopper' : 'a heap near the water') + ' and hold <b>right click</b> to dump.';
-  if (S.job && jobFar(S.job) < 1.5 && !(v && (v.say || v.gk || v.kind === 'ex' && v.load.v >= v.cap - 1e-6))) { const j = S.job, D = (s, c) => '<b style="color:' + JOBC[c] + '">' + s + '</b>'; return '<b>County job: ' + jobName(j).toLowerCase() + '</b>, ' + Math.floor(j.pct * 100) + '% done, pays <b>' + money(j.pay) + '</b> at 96%. ' + JOBS[j.k].how[0].toUpperCase() + JOBS[j.k].how.slice(1) + '. ' + (j.k === 'pad' ? D('Red', 1) + ' stands too high, ' + D('blue', -1) + ' lies too low' : j.k === 'cellar' ? D('Red', 1) + ' is still to be dug' : j.k === 'bank' ? D('Blue', -1) + ' is still too low' : j.k === 'pond' ? D('Red', 1) + ' is still to be dug, ' + D('blue', -1) + ' wants water' : D('Blue', -1) + ' wants gravel, ' + D('yellow', 2) + ' wants driving over') + ', ' + D('green', 0) + ' is right.'; }
+  if (S.job && jobFar(S.job) < 1.5 && !(guided && !guided.idle) && !(v && (v.say || v.gk || v.kind === 'ex' && v.load.v >= v.cap - 1e-6))) { const j = S.job, D = (s, c) => '<b style="color:' + JOBC[c] + '">' + s + '</b>'; return '<b>County job: ' + jobName(j).toLowerCase() + '</b>, ' + Math.floor(j.pct * 100) + '% done, pays <b>' + money(j.pay) + '</b> at 96%. ' + JOBS[j.k].how[0].toUpperCase() + JOBS[j.k].how.slice(1) + '. ' + (j.k === 'pad' ? D('Red', 1) + ' stands too high, ' + D('blue', -1) + ' lies too low' : j.k === 'cellar' ? D('Red', 1) + ' is still to be dug' : j.k === 'bank' ? D('Blue', -1) + ' is still too low' : j.k === 'pond' ? D('Red', 1) + ' is still to be dug, ' + D('blue', -1) + ' wants water' : D('Blue', -1) + ' wants gravel, ' + D('yellow', 2) + ' wants driving over') + ', ' + D('green', 0) + ' is right.'; }
   if (!v && S.time - PL.flood < 4) return '<b>That ground is under water</b>, and a shovel cannot dig what it cannot see. Let the water out with a ditch to lower ground' + (S.up.pump ? ', or press <kbd>P</kbd> and set the pump at it.' : ', or buy a <b>Pump</b>.');
-  { const m = moveOn(); if (m) return m.say; } if (S.step) return stepText();
+  if (guided) return guided.say; if (S.step) return stepText();
   if (v && v.say && DIGS[v.kind]) return '<b>The driver is watching.</b> Dig a bucket where you want the cut and dump it where the dirt should go: a truck, the hopper or a heap. Then press <kbd>H</kbd>: the driver keeps at it from here, for ' + money(WAGE) + ' a minute, paid at freeze-up.';
   if (v && v.say) return '<b>The driver is watching.</b> Make the trip once, ' + (v.kind === 'truck' ? 'from where the truck is loaded to the hopper, and tip' : v.kind === 'loader' ? 'from the heap to where the bucket is emptied' : v.kind === 'scraper' ? 'from the cut to where the load is laid' : 'one push of the blade') + '. Then press <kbd>H</kbd>: the driver goes back the same way and keeps at it, for ' + money(WAGE) + ' a minute, paid at freeze-up.';
-  if (v && v.gk && (v.kind === 'ex' || v.kind === 'drag') && v.load.v < v.cap - 1e-6) return '<b>Holding the floor.</b> The bucket cuts no deeper than this level: <b style="color:#e0604a">red</b> is still to come off, <b style="color:#8fc45a">green</b> is down to it, <b style="color:#5ab0e0">blue</b> lies under it · <kbd>G</kbd> lets go';
-  if (v && v.gk && v.kind === 'scraper') return '<b>Holding a grade: ' + G_NAME[v.gk] + '.</b> <b>Left click</b> cuts down to the lines where they are <b style="color:#e0604a">red</b> · <b>right click</b> lays dirt up to them where they are <b style="color:#5ab0e0">blue</b> · <kbd>G</kbd> ' + (v.gk < 3 ? G_NAME[v.gk + 1] : 'lets go');
-  if (v && v.gk) return '<b>Holding a grade: ' + G_NAME[v.gk] + '.</b> The blade cuts where the lines are <b style="color:#e0604a">red</b> and fills from its pile where they are <b style="color:#5ab0e0">blue</b> · <b>left click</b> digs, <b>right click</b> lifts, as ever · <kbd>G</kbd> ' + (v.gk < 3 ? G_NAME[v.gk + 1] : 'lets go');
-  if (v && v.kind === 'dozer') return 'The blade cuts and pushes as you drive · hold <b>left click</b> to dig, <b>right click</b> to raise and spread · back up to leave a pile or smooth the ground · <kbd>G</kbd> hold a grade · <kbd>W</kbd> <kbd>S</kbd> drive · <kbd>A</kbd> <kbd>D</kbd> turn' + (S.up.ripper ? ' · <kbd>Q</kbd> ripper ' + (v.rip ? 'up' : 'down') : '') + ' · <kbd>H</kbd> hire a driver · <kbd>E</kbd> get out';
-  if (v && v.kind === 'drag') return 'Hold <b>left click</b> to drop the bucket and pull it in · swing with the <b>mouse</b>, <b>right click</b> lets the dirt go · <kbd>G</kbd> holds the floor level · <kbd>W</kbd> <kbd>S</kbd> crawl · <kbd>A</kbd> <kbd>D</kbd> turn · <kbd>E</kbd> get out · <kbd>R</kbd> recover to firm ground';
-  if (v && v.kind === 'scraper') return 'Hold <b>left click</b> and drive to shave the ground into the bowl · <b>right click</b> lays it in a strip behind you · <kbd>G</kbd> hold a grade · <kbd>W</kbd> <kbd>S</kbd> drive · <kbd>A</kbd> <kbd>D</kbd> steer · <kbd>H</kbd> hire a driver · <kbd>E</kbd> get out · <kbd>R</kbd> recover to firm ground';
-  if (v && v.kind === 'loader') return 'Hold <b>left click</b> to lower the bucket and drive into loose dirt · <b>right click</b> lifts it and tips it out: over a truck, a belt or the hopper · <kbd>W</kbd> <kbd>S</kbd> drive · <kbd>A</kbd> <kbd>D</kbd> steer · <kbd>H</kbd> hire a driver · <kbd>E</kbd> get out · <kbd>R</kbd> recover to firm ground';
+  if (v && v.gk && (v.kind === 'ex' || v.kind === 'drag') && v.load.v < v.cap - 1e-6) return '<b>Holding the floor.</b> The bucket cuts no deeper than this level: <b style="color:#e0604a">red</b> is still to come off, <b style="color:#8fc45a">green</b> is down to it, <b style="color:#5ab0e0">blue</b> lies under it.';
+  if (v && v.gk && v.kind === 'scraper') return '<b>Holding a grade: ' + G_NAME[v.gk] + '.</b> <b>Left click</b> cuts down to the lines where they are <b style="color:#e0604a">red</b> · <b>right click</b> lays dirt up to them where they are <b style="color:#5ab0e0">blue</b>.';
+  if (v && v.gk) return '<b>Holding a grade: ' + G_NAME[v.gk] + '.</b> The blade cuts where the lines are <b style="color:#e0604a">red</b> and fills from its pile where they are <b style="color:#5ab0e0">blue</b>. When it runs short, bring it more dirt.';
+  if (v && v.kind === 'dozer') return 'The blade cuts and pushes as you drive. Back up to leave a pile where it lies, or to smooth the ground.';
+  if (v && v.kind === 'drag') return 'The cable pulls the bucket in along the ground. Swing with the <b>mouse</b> and let the dirt go over a heap or a truck.';
+  if (v && v.kind === 'scraper') return 'Fill the bowl as you drive, then lay the load in a strip where the dirt should go.';
+  if (v && v.kind === 'loader') return 'Lower the bucket, drive into loose dirt, then lift and tip it over a truck, a belt or the hopper.';
   if (v && v.kind === 'mon') return v.dry ? '<b>No water.</b> The suction hose reaches ' + MON.suck + ' metres. Drag the monitor to the creek, a pond or a flooded pit with <kbd>W</kbd> <kbd>S</kbd> <kbd>A</kbd> <kbd>D</kbd>.'
-    : (!v.jet ? '' : v.went < 0 ? '<b>The mud is running into the bin.</b> ' : '<b>The mud drops ' + v.went.toFixed(0) + ' m down the run.</b> A ditch that falls all the way to the hopper takes it there. ') + 'The nozzle follows your <b>mouse</b> · hold <b>left click</b> to throw the jet · it cuts down to where its water runs off · <kbd>W</kbd> <kbd>S</kbd> <kbd>A</kbd> <kbd>D</kbd> drag it · <kbd>E</kbd> get out';
-  if (v && v.kind === 'dredge') return (S.time - v.hard < 1 ? '<b>Hard ground.</b> The buckets only scrape frozen muck, hardpan and bedrock: slow going until they are through it. ' : v.blocked ? '<b>Aground at the bow.</b> Dig ahead and the water follows. ' : v.deep ? '<b>Nothing more in reach of the ladder.</b> Move on. ' : '') + 'Hold <b>left click</b> to run the buckets: they dig ahead of the bow, deeper the longer you stay · <kbd>W</kbd> <kbd>S</kbd> ahead and astern · <kbd>A</kbd> <kbd>D</kbd> swing the bow · tailings go off the stern · <kbd>E</kbd> step ashore';
-  if (v && v.kind === 'truck') return wash + '<kbd>W</kbd> <kbd>S</kbd> drive · <kbd>A</kbd> <kbd>D</kbd> steer · ' + (wash ? '' : 'back up to the hopper and ') + 'hold <b>click</b> to tip the bed, or tip as you drive to lay a strip · <kbd>H</kbd> hire a driver · <kbd>E</kbd> get out · <kbd>R</kbd> recover to firm ground';
-  if (v) return 'The arm follows your <b>mouse</b> · hold <b>left click</b> to dig, <b>right click</b> to dump · <kbd>W</kbd> <kbd>S</kbd> track · <kbd>A</kbd> <kbd>D</kbd> turn · <kbd>E</kbd> get out · <kbd>R</kbd> recover to firm ground' + (v.bl ? ' · hold <kbd>F</kbd> to lower the blade and push' : '') + ' · <kbd>G</kbd> holds the floor level · <kbd>H</kbd> hire a driver' + (S.up.breaker ? ' · <kbd>Q</kbd> swaps bucket and breaker' : '');
+    : (!v.jet ? '' : v.went < 0 ? '<b>The mud is running into the bin.</b> ' : '<b>The mud drops ' + v.went.toFixed(0) + ' m down the run.</b> A ditch that falls all the way to the hopper takes it there. ') + 'The nozzle follows your <b>mouse</b>. The jet cuts down to where its water runs off.';
+  if (v && v.kind === 'dredge') return (S.time - v.hard < 1 ? '<b>Hard ground.</b> The buckets only scrape frozen muck, hardpan and bedrock: slow going until they are through it. ' : v.blocked ? '<b>Aground at the bow.</b> Dig ahead and the water follows. ' : v.deep ? '<b>Nothing more in reach of the ladder.</b> Move on. ' : '') + 'The buckets dig ahead of the bow, deeper the longer you stay. Tailings go off the stern.';
+  if (v && v.kind === 'truck') return wash + (wash ? '' : 'Back up to the hopper and tip. ') + 'Tip as you drive, and the load lies in a strip.';
+  if (v) return 'The arm follows your <b>mouse</b>. Fill the bucket, swing it over a truck, the hopper or a heap, and dump.';
   if (PUMPS.some(p => !p.on)) return 'Press <kbd>P</kbd> to set ' + (PUMPS.some(p => p.on) ? 'the new pump' : 'the pump') + ' down at a flooded hole.';
   const full = PL.load.v >= handCap() - 1e-6;
   if (S.season === 1 && S.stats.career <= 0 && !S.fleet.length) {
@@ -2343,25 +2432,37 @@ function coachText() {
   }
   if (PL.atWater && PL.load.v > 0) return 'Hold <kbd>E</kbd> to pan what you carry.' + (S.up.sluice ? ' The hopper of the sluice takes it faster: pour it in with <b>right click</b>.' : '');
   if (full) return S.up.sluice ? 'Full load. Pour it into the hopper of the sluice with <b>right click</b>. Empty-handed, <kbd>H</kbd> hops you there and back.' : 'Full load. Carry it to water and hold <kbd>E</kbd> to pan it.';
-  return wash + '<b>Left click</b> dig · <b>right click</b> pour · <kbd>F</kbd> scoop loose dirt · <kbd>Q</kbd> prospect · <kbd>B</kbd> catalog ·' + (S.up.sluice ? ' <kbd>T</kbd> move the sluice ·' : '') + (S.up.pump ? ' <kbd>P</kbd> move ' + (S.up.pump > 1 ? 'a pump' : 'the pump') + ' ·' : '') + (S.up.belt ? ' <kbd>V</kbd> move a belt ·' : '') + (S.up.powder ? ' <kbd>K</kbd> set a charge ·' : '') + ' <kbd>Z</kbd> <kbd>X</kbd> turn the view';
+  return wash || 'Walk up to a machine to climb in. Yellow specks on the ground are gold: <kbd>Q</kbd> shows what lies under them.';
 }
+// The keys that do something here and now, one to a row in the corner of the screen: [key, what it does, whether that is on]. In the first steps only the ones the steps use.
+function keyRows() {
+  const v = PL.veh, A = 'Left click', B = 'Right click', k = v && v.kind, first = S.step && S.step < 6;
+  if (PL.placing) return [['Wheel', 'turn it'], [A, 'set it down'], [B, 'leave it where it was']];
+  if (!v) return [['W A S D', 'walk'], [A, 'dig'], [B, 'pour out'], ...first ? [] : [['F', 'scoop loose dirt'], ['Q', 'prospect'], S.up.sluice && ['H', 'hop to the sluice and back'], S.up.sluice && ['T', 'move the sluice'], S.up.pump && ['P', PUMPS.some(p => !p.on) ? 'set down a pump' : 'move a pump', PUMPS.some(p => !p.on)], S.up.belt && ['V', BELTS.some(b => !b.on) ? 'set down a belt' : 'move a belt', BELTS.some(b => !b.on)], S.up.powder && ['K', 'set a charge'], ['Z X', 'turn the view']]].filter(Boolean);
+  const [a, b] = { dozer: ['dig in', 'lift and spread'], ex: [v.tool ? 'break rock' : 'dig', 'dump'], drag: ['drop the bucket, pull it in', 'let the dirt go'], scraper: ['shave into the bowl', 'lay it in a strip'], loader: ['lower the bucket', 'lift and tip it'], truck: ['tip the bed'], mon: ['throw the jet'], dredge: ['run the buckets'] }[k] || [], plane = k === 'dozer' || k === 'scraper', t = trims(v);
+  return [['W A S D', 'drive'], a && [A, a], b && [B, b], ...first ? [] : [
+    (plane || k === 'ex' || k === 'drag') && ['G', v.gk ? 'holding ' + (plane ? 'a ' + G_NAME[v.gk] + ', next ' + (G_NAME[v.gk + 1] || 'let go') : 'the floor') : plane ? 'hold a level or a ramp' : 'hold the floor level', v.gk], t && ['Wheel', v.gk && t === v ? setTo(v) : 'blade height: ' + (t.rest ? cm(t.rest) : 'level'), t.rest || v.gk && v.trim],
+    v.bl && ['F', 'blade down, push', inp.f], k === 'dozer' && S.up.ripper && ['Q', 'ripper', v.rip], k === 'ex' && S.up.breaker && ['Q', v.tool ? 'back to the bucket' : 'rock breaker', v.tool]], CREWED[k] && ['H', v.say ? 'the driver has seen it' : 'hire a driver', v.say], !first && ['R', 'recover if stuck'], ['E', 'get out']].filter(Boolean);
+}
+let keysWas = '';
 function updateHud() {
-  const lease = dues(), val = S.gold * saleMult(), t = Math.max(0, S.t);
+  const lease = dues(), val = earned(), t = Math.max(0, S.t);
   $('hSeason').textContent = 'Season ' + S.season; $('hDay').textContent = 'Day ' + Math.min(120, 1 + Math.floor((1 - t / SEASON_LEN) * 120)) + ' of 120';
   $('bTime').style.width = (100 * (1 - t / SEASON_LEN)) + '%';
   $('hTime').textContent = Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0'); $('hTime').style.color = t < 60 ? '#e0604a' : '';
-  $('hGold').textContent = ozs(S.gold); $('hGoldUsd').textContent = money(val); $('hPrice').textContent = money(S.price) + '/oz';
+  $('hGold').textContent = ozs(S.gold); $('hGoldUsd').textContent = money(S.gold * saleMult()); $('hPrice').textContent = money(S.price) + '/oz';
   $('bLease').style.width = Math.min(100, 100 * val / (lease || 1)) + '%'; $('bLease').style.background = val >= lease ? '#8fc45a' : '#ffd23f';
   $('hLease').textContent = !lease ? (S.sandbox ? 'Sandbox — nothing due' : 'Deed held — no lease') : (S.loan > 0 ? (S.deed ? 'Bank ' : 'Lease + bank ') : 'Lease ') + (val >= lease ? 'covered ✓ ' : 'due ') + money(lease);
   { const m = S.wash / S.tail, f = S.pay / m; $('hPay').textContent = S.tail < 3 ? (S.up.sluice ? 'nothing washed yet' : 'pan it to know') : perYd(S.pay) + (S.tail < 30 || f > 0.75 && f < 1.33 ? '' : f < 1 ? ' ↓' : ' ↑'); $('hPay').style.color = S.tail > 30 && f < 0.35 ? '#e0604a' : ''; }
   $('hCash').textContent = money(S.cash); { const f = tailFill(); $('hTail').textContent = !S.up.sluice ? 'none: the pan makes none' : parched() ? 'NO WATER at the sluice' : tailBuried ? 'BURIED · plant choked' : 'heap ' + Math.round(f * 100) + '% of the way to the tail'; $('hTail').style.color = tailBuried ? '#e0604a' : ''; }
 
   const v = PL.veh, load = v && v.kind === 'dozer' ? { v: v.pile || 0 } : v ? v.load : PL.load, cap = v ? v.cap : handCap();
-  $('hTool').textContent = v ? v.name + (v.gk ? ' · ' + G_NAME[v.gk] : '') : 'Shovel'; $('hLoadL').textContent = !v ? 'Buckets' : v.kind === 'ex' ? (v.tool ? 'Breaker' : 'Bucket') : ({ dozer: 'Blade', scraper: 'Bowl', loader: 'Bucket', drag: 'Bucket', mon: 'Jet', dredge: 'On board' })[v.kind] || 'Bed';
+  $('hTool').textContent = v ? v.name + (trims(v) && (v.gk || trims(v).rest) ? ' · ' + setTo(v) : '') : 'Shovel'; $('hLoadL').textContent = !v ? 'Buckets' : v.kind === 'ex' ? (v.tool ? 'Breaker' : 'Bucket') : ({ dozer: 'Blade', scraper: 'Bowl', loader: 'Bucket', drag: 'Bucket', mon: 'Jet', dredge: 'On board' })[v.kind] || 'Bed';
   $('hLoad').textContent = v && v.kind === 'mon' ? (v.dry ? 'no water' : v.jet ? 'washing' : 'ready') : (load.v / YDV).toFixed(1) + (v && v.kind === 'dozer' ? '' : ' / ' + Math.round(cap / YDV)) + ' yd' + (v && v.bl && v.bl.pile > 0.05 ? ' · blade ' + (v.bl.pile / YDV).toFixed(1) : load.v > 0.01 && load.g !== undefined ? ['', ' gravel', ' rock'][stuff(load.v, load.r, load.s)] : ''); $('bLoad').style.width = Math.min(100, 100 * load.v / cap) + '%';
   { const j = S.job, q = v || PL; $('pJob').hidden = !j; if (j) { const dx = clamp(q.x, j.x0, j.x1) - q.x, dz = clamp(q.z, j.z0, j.z1) - q.z, d = Math.hypot(dx, dz); $('hJob').textContent = JOBS[j.k].n; $('hJobPay').textContent = money(j.pay); $('bJob').style.width = 100 * j.pct + '%'; $('hJobAt').textContent = Math.floor(j.pct * 100) + '% done · ' + (d < 1 ? 'here' : wayTo(dx, dz)); } }
   if (S.up.discover >= 1) { const on = Math.round(PL.det * 12), kids = $('det').children; for (let i = 0; i < 12; i++) kids[i].className = i < on && !v ? 'on' : ''; }
   crewHud(); stepHud(); const c = coachText(); if ($('coach').innerHTML !== c) $('coach').innerHTML = c;
+  const ks = keyRows().map(([k, t, on]) => '<span><kbd>' + k + '</kbd></span><span' + (on ? ' class="on"' : '') + '>' + t + '</span>').join(''); if (keysWas !== ks) $('keys').innerHTML = keysWas = ks;
   $('netL').textContent = NET.role === 'guest' ? 'ping ' + (NET.ping ?? '…') + ' ms · smoothing ' + Math.round(NET.lag) + ' ms · jitter ' + Math.round(NET.jit) + ' ms'
     : NET.guests ? PLAYERS.filter(p => p !== ME).map(p => 'guest ' + p.n + ': ping ' + (p.net?.[0] ?? '…') + ' ms · smoothing ' + (p.net?.[1] ?? '…') + ' ms').join('\n') : '';
 }
@@ -2415,6 +2516,7 @@ function pick() {
 // ---------- one step of the world
 let testing = false;
 function tickFx() { // floaters rise and fade, specks fly and fall
+  for (const b of S.built) if ((b.b === 'house' || b.b === 'schoolhouse') && S.time - b.at > BUILD_T && parts.length < 240 && Math.random() < 0.05) { const c = Math.cos(b.yaw), s = Math.sin(b.yaw), a = -0.55 * b.hl, d = -0.35 * b.hw * b.s; fling([b.x + c * a - s * d, b.y + 2.7 + 1.25 * b.hw, b.z + s * a + c * d], [0.25, rand(0.6, 0.9), 0.1], rand(1.4, 2.2), SMOKE, -0.4, 0.13, -1); } // the stoves are lit
   for (const b of BOOMS) if (parts.length < 300) fling([b.x + 0.12, groundAt(b.x, b.z) + 0.3 + 0.1 * b.t, b.z], [rand(-0.8, 0.8), rand(0.5, 2), rand(-0.8, 0.8)], 0.25, SPARK, 5, 0.025);
   tickTrees();
   for (let k = floaters.length - 1; k >= 0; k--) { const f = floaters[k]; f.p[1] += 0.7 * DT; if ((f.life -= DT) <= 0) floaters.splice(k, 1); }
@@ -2545,17 +2647,17 @@ const TER_FS = ['#version 300 es', 'precision highp float;', 'in vec3 vP; in flo
   '  o = vec4(c, 1.);',
   '}'].join('\n');
 // uOut: above zero, the mesh is drawn swollen by that much along aO and in ink: with its front faces culled, that leaves an outline.
-const INS_VS = ['#version 300 es', 'uniform mat4 uVP; uniform float uOut;', 'layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in mat4 aM; layout(location=6) in vec3 aC; layout(location=7) in vec3 aO;', 'out vec3 vN, vC, vW;',
-  'void main() { vN = mat3(aM) * aN; vC = aC; vW = (aM * vec4(aP, 1.)).xyz; if (uOut > 0.) vW += normalize(mat3(aM) * aO) * uOut; gl_Position = uVP * vec4(vW, 1.); }'].join('\n');
-const INS_FS = ['#version 300 es', 'precision highp float;', 'in vec3 vN, vC, vW; out vec4 o; uniform float uOut, uCut, uCutR; uniform vec3 uFocus[2], uToCam;', ...SHADE, 'const float B[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);',
+const NOISE = 'float h2(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 43.7); } float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1., 0.)), f.x), mix(h2(i + vec2(0., 1.)), h2(i + 1.), f.x), f.y); }';
+const INS_VS = ['#version 300 es', 'uniform mat4 uVP; uniform float uOut;', 'layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in mat4 aM; layout(location=6) in vec3 aC; layout(location=7) in vec3 aO;', 'out vec3 vN, vC, vW, vL;', // vL: metres along a heap and across it, and in y whether it is one (its normals are twice as long)
+  'void main() { vec3 k = max(vec3(dot(aM[0], aM[0]), dot(aM[1], aM[1]), dot(aM[2], aM[2])), 1e-9); vN = mat3(aM) * (aN / k); vL = vec3(aP.x * sqrt(k.x), dot(aN, aN) > 2. ? 1. : 0., aP.z * sqrt(k.z)); vC = aC; vW = (aM * vec4(aP, 1.)).xyz; if (uOut > 0.) vW += normalize(mat3(aM) * aO) * uOut; gl_Position = uVP * vec4(vW, 1.); }'].join('\n');
+const INS_FS = ['#version 300 es', 'precision highp float;', 'in vec3 vN, vC, vW, vL; out vec4 o; uniform float uOut, uCut, uCutR; uniform vec3 uFocus[2], uToCam;', ...SHADE, NOISE, 'const float B[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);',
   'void main() { for (int k = 0; k < 2 && uCut > 0.; k++) { vec3 v = vW - uFocus[k]; float al = dot(v, uToCam); if (al > 1. && 0.8 * (1. - smoothstep(uCutR, uCutR * 1.6, length(v - al * uToCam))) > (B[(int(gl_FragCoord.x) & 3) + ((int(gl_FragCoord.y) & 3) << 2)] + 0.5) / 16.) discard; }', // uCut: a tree in front of the work is drawn see-through
-  '  if (uOut > 0.) { o = vec4(0.09, 0.075, 0.07, 1.); return; } vec3 n = normalize(vN); o = vec4(vC * light(vW, n), 1.); o.rgb = mist(o.rgb, vW); }'].join('\n');
+  '  if (uOut > 0.) { o = vec4(0.09, 0.075, 0.07, 1.); return; } vec3 n = normalize(vN); float gr = vL.y > 0.5 ? 0.62 + 0.5 * n2(vL.xz * 6. + 40.) + 0.35 * n2(vL.xz * 17. + 90.) : 1.; o = vec4(vC * gr * light(vW, n), 1.); o.rgb = mist(o.rgb, vW); }'].join('\n');
 // Water: the grid again, drawn at the level of the water, kept only where that is above the ground.
 const WAT_VS = ['#version 300 es', 'uniform mat4 uVP; uniform highp int uVZ; uniform float uCS; uniform vec2 uO;', 'layout(location=0) in float aH; layout(location=1) in float aS; layout(location=2) in vec2 aR;', 'out vec3 vP; out float vD; out vec2 vR;',
   'void main() { vR = aR / 3.; int ix = gl_VertexID / uVZ, iz = gl_VertexID - ix * uVZ; vP = vec3(float(ix) * uCS + uO.x, aS, float(iz) * uCS + uO.y); vD = aS - aH; gl_Position = uVP * vec4(vP, 1.); }'].join('\n');
 const WAT_FS = ['#version 300 es', 'precision highp float;', 'in vec3 vP; in float vD; in vec2 vR; out vec4 o; uniform float uT, uIce; uniform vec2 uRain;', ...SHADE, // uRain: how hard it rains, and how brown the water runs after it
-  'float h2(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 43.7); }',
-  'float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1., 0.)), f.x), mix(h2(i + vec2(0., 1.)), h2(i + 1.), f.x), f.y); }',
+  NOISE,
   'float run(vec2 p, vec2 d, float v) { float s = 0.; for (int k = 0; k < 2; k++) { float t = fract(uT * 0.7 + float(k) * 0.5), a = 0.; vec2 q = p - d * v * (t - 0.5) / 0.7 + float(k) * 17.3; for (int j = 0; j < 4; j++) a += n2((q + d * float(j) * 0.16) * 5.5); s += a * 0.25 * (1. - abs(2. * t - 1.)); } return s; }', // noise drawn out along the water and carried down it: two copies, each faded out as it jumps back
   'void main() {',
   '  if (vD < 0.004 - 0.003 * smoothstep(0.1, 0.3, length(vR))) discard;', // the film on a waterfall is thinner than the wet edge of a pond
@@ -2672,7 +2774,7 @@ function initGL() {
   watProg = program(WAT_VS, WAT_FS); watVao = gl.createVertexArray(); gl.bindVertexArray(watVao); // the water: the same grid and the same ground heights, and the level of the water
   gl.bindBuffer(gl.ARRAY_BUFFER, terBuf[0]); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 1, gl.FLOAT, false, 0, 0); watBuf = attr(1, wsurf, gl.DYNAMIC_DRAW); gl.bindVertexArray(terVao); gl.enableVertexAttribArray(11); gl.vertexAttribPointer(11, 1, gl.FLOAT, false, 0, 0); gl.bindVertexArray(watVao); runBuf = attr(2, wrun, gl.DYNAMIC_DRAW, gl.BYTE); gl.vertexAttribPointer(2, 2, gl.BYTE, true, 0, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf); gl.bindVertexArray(terVao);
   { const [P, Nn] = rockMesh(), O = []; for (let i = 0; i < P.length; i += 3) O.push(...norm(P.slice(i, i + 3))); STONE.mesh = instMesh([P, Nn, O]); }
-  [wood, piles, scrub] = [[firMesh(), rockMesh(), cubeMesh()], [heapMesh(), rockMesh()], [tuftMesh(), rockMesh()]].map(l => l.map(m => Object.assign(instMesh(m), { data: new Float32Array(INST * 2600), k: 0 })));
+  [wood, piles, scrub] = [[firMesh(), rockMesh(), cubeMesh()], [heapMesh(), rockMesh(), heapMesh(MOUND), heapMesh(TAILED)], [tuftMesh(), rockMesh()]].map(l => l.map(m => Object.assign(instMesh(m), { data: new Float32Array(INST * 2600), k: 0 })));
   { // the land round the map: drawn by the same shaders, from numbers of its own
     const ix = [], blank = new Float32Array(LVX * LVZ); for (let a = 0; a < LVX - 1; a++) for (let b = 0; b < LVZ - 1; b++) { const x = a - ROUND, z = b - ROUND; if (x > 0 && z > 0 && x < LX - 1 && z < LZ - 1) continue; const i = a * LVZ + b, j = i + LVZ; ix.push(i, j, i + 1, j, j + 1, i + 1); }
     const eb = gl.createBuffer(); landIdx = ix.length; landVao = [0, 1].map(() => gl.createVertexArray()); gl.bindVertexArray(landVao[0]); landBuf = [0, 2, 6].map(l => attr(l, blank, gl.STATIC_DRAW)); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(ix), gl.STATIC_DRAW);
@@ -2752,7 +2854,7 @@ function drawOverlay(dpr) {
     if (sx > 0 && sy > 0 && sx < W && sy < H) text(p, String(Math.round(SV[n * 2 + 1] * 3.28)), flagCol(SV[n * 2]), SV[n * 2] > 60 ? 13 : 10, 0.85, 1);
   }
   if (PL.veh && ['ex', 'loader', 'drag'].includes(PL.veh.kind)) for (const t of VEHS) if (t.kind === 'truck' && Math.hypot(t.x - PL.veh.x, t.z - PL.veh.z) < 16) text([t.x, t.y + 3.5 * t.s, t.z], t.load.v >= t.cap - BV ? 'full' : (t.load.v / YDV).toFixed(0) + ' / ' + Math.round(t.cap / YDV) + ' yd', t.load.v >= t.cap - BV ? '#e0604a' : '#efe2c4', 13); // how full the trucks near a machine that loads them are
-  for (const f of S.flags) text([f.x, groundAt(f.x, f.z) + 1.55, f.z], '$' + f.v.toFixed(f.v < 10 ? 1 : 0) + '/ft' + (f.d ? ' @' + Math.round(f.d * 3.28) + 'ft' : ''), flagCol(f.v), 11);
+  for (const f of S.flags) text([f.x, groundAt(f.x, f.z) + 1.55, f.z], '$' + f.v.toFixed(f.v < 10 ? 1 : 0) + '/ft' + (f.d ? ' @' + Math.round(f.d * 3.28) + 'ft' : '') + (inQuartz(f) ? ' quartz' : ''), flagCol(f.v), 11);
   if (S.mode === 'play' && !PL.placing) { // the core of the flag at hand, or of the one under the cursor
     let q = null, d = 6; for (const f of S.flags) { const e = Math.min(PL.veh ? 9 : Math.hypot(f.x - PL.x, f.z - PL.z), inp.C ? 2 * Math.hypot(f.x - inp.C.x, f.z - inp.C.z) : 9); if (Array.isArray(f.c) && f.c.length && e < d) { d = e; q = f; } }
     if (q) { const [sx, sy] = toScreen([q.x, groundAt(q.x, q.z) + 1.3, q.z]), x = sx + 16, y = sy + 6, h = 11, n = q.c.length, H1 = n * h; g.globalAlpha = 1; g.fillStyle = 'rgba(30,22,15,0.92)'; g.fillRect(x - 3, y - 3, 20, H1 + 6);
@@ -2768,8 +2870,11 @@ function drawOverlay(dpr) {
     const lv = v.gk === 1, ox = lv ? v.x : v.gx, oz = lv ? v.z : v.gz, yaw = lv ? v.yaw : v.ga, cy = Math.cos(yaw), sy = Math.sin(yaw), len = lv ? 9 : 15, tone = d => d > 0.04 ? '#e0604a' : d < -0.04 ? '#5ab0e0' : '#8fc45a', at = (a, b) => { const x = ox + cy * a - sy * b, z = oz + sy * a + cy * b, y = gradeAt(v, x, z); return [[x, y, z], groundAt(x, z) - y]; }, hb = v.hw + 0.35, f = v.gk === 1 ? v.hl + FACE : Math.max(0, upGrade(v, v.x, v.z) - 6);
     g.lineWidth = 3; g.lineCap = 'round'; const seg = (p, q, d) => { const [x0, y0] = toScreen(p), [x1, y1] = toScreen(q); g.strokeStyle = tone(d); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
     for (const b of [-hb, hb]) for (let a = f; a < f + len; a += 0.5) { const [p, d] = at(a, b); seg(p, at(a + 0.42, b)[0], d); }
-    for (let a = f + 3; a <= f + len; a += 3) { const [p, d] = at(a, 0); seg(at(a, -hb)[0], at(a, hb)[0], d); text([p[0], p[1] + 0.15, p[2]], Math.abs(d) < 0.04 ? 'on grade' : (d > 0 ? 'cut ' : 'fill ') + Math.abs(d).toFixed(1) + ' m', tone(d), 12); }
+    for (let a = f + 3; a <= f + len; a += 3) { const [p, d] = at(a, 0); seg(at(a, -hb)[0], at(a, hb)[0], d); text([p[0], p[1] + 0.15, p[2]], Math.abs(d) < 0.04 ? 'on grade' : (d > 0 ? 'cut ' : 'fill ') + (Math.abs(d) < 1 ? (Math.abs(d) * 100).toFixed(0) + ' cm' : Math.abs(d).toFixed(1) + ' m'), tone(d), 12); }
   }
+  if (v && !v.gk && !v.crew && S.mode === 'play' && S.job && jobFar(S.job, v) < 6 && (v.kind === 'dozer' || v.kind === 'scraper' ? S.job.k === 'pad' : (v.kind === 'ex' || v.kind === 'drag') && (S.job.k === 'cellar' || S.job.k === 'pond'))) text([v.x, v.y + 2.6, v.z], 'G: hold the level of the ' + S.job.k, '#ffd23f', 14); // nobody finds that key in a line of ten
+  if (v && S.time - v.trimT < 1.6 && trims(v)) { const a = v.kind === 'ex' && !inp.f ? 0 : v.hl + FACE; text([v.x + Math.cos(v.yaw) * a, v.y + 1.5, v.z + Math.sin(v.yaw) * a], setTo(v), '#ffd23f', 14); }
+  if (S.mode === 'play') { const Q = camBasis().toCam; for (const b of S.built) if (b.hl && (b.b === 'store' || b.b === 'assay office') && S.time - b.at > BUILD_T && Math.hypot(b.x - cam.t[0], b.z - cam.t[2]) < 30) { const F = [-Math.sin(b.yaw) * b.s, Math.cos(b.yaw) * b.s], on = F[0] * Q[0] + F[1] * Q[2] > 0, d = on ? b.hw + 0.2 : 0; text([b.x + F[0] * d, b.y + (on ? 3.2 : 4.4), b.z + F[1] * d], b.b.toUpperCase(), '#f3ead7', 11); } }
   for (const b of BOOMS) { g.globalAlpha = 0.9; g.strokeStyle = '#e0604a'; g.lineWidth = 2; g.setLineDash([7, 6]); g.beginPath(); for (let n = 0; n <= 40; n++) { const a = n * Math.PI / 20, p = [b.x + b.r * Math.cos(a), 0, b.z + b.r * Math.sin(a)]; p[1] = groundAt(p[0], p[2]) + 0.05; const [x, y] = toScreen(p); n ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); g.setLineDash([]); text([b.x, groundAt(b.x, b.z) + 1.4, b.z], String(Math.ceil(b.t)), '#ffd23f', 18); }
   if (S.job && S.mode === 'play') { // the county job: a dot each half metre, red to cut, blue to fill, yellow to pack, green where it is right
     const j = S.job, J = JOBS[j.k]; if (jobFar(j) < 22) { const r = clamp(26 / cam.zoom, 1.4, 4); g.globalAlpha = 0.85; for (let a = j.x0; a <= j.x1; a += 0.5) for (let b = j.z0; b <= j.z1; b += 0.5) { const i = nearI(a, b), [x, y] = toScreen([a, hgt[i] + 0.05, b]); if (x < 0 || y < 0 || x > W || y > H) continue; g.fillStyle = JOBC[J.is(i, j)]; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } }
@@ -2783,7 +2888,7 @@ function drawOverlay(dpr) {
     g.globalAlpha = 1; g.save(); g.translate(px, py - (off ? 0 : 16) + b); g.rotate(off ? Math.atan2(y - py, x - px) - Math.PI / 2 : 0); g.beginPath(); for (const [i, j] of [[0, 16], [17, -4], [7, -4], [7, -22], [-7, -22], [-7, -4], [-17, -4]]) g.lineTo(i, j); g.closePath(); g.lineWidth = 5; g.strokeStyle = 'rgba(20,14,8,0.85)'; g.stroke(); g.fillStyle = '#f4c430'; g.fill(); g.restore();
   }
   if (S.mode === 'play' && !PL.veh) { // what E would do here
-    const s = PL.busy > 0 ? 'panning a sample…' : by ? (by.say ? 'E — take the wheel of the ' : 'E — climb into the ') + by.name + (mood(by) ? ' · ' + mood(by) : '') : PL.atWater && !PL.panning && PL.load.v > 0 ? 'hold E — pan' : '';
+    const s = PL.busy > 0 ? 'panning a sample…' : by ? (by.say ? 'E — take the wheel of the ' : 'E — climb into the ') + by.name + (mood(by) ? ' · ' + mood(by) : '') : counter() && S.gold * saleMult() >= 1 ? 'E — sell your gold, ' + money(S.gold * saleMult()) : PL.atWater && !PL.panning && PL.load.v > 0 ? 'hold E — pan' : '';
     if (s) text([PL.x, PL.y + 1.75, PL.z], s, '#f3ead7', 13);
   }
   { const k = stormK(), n0 = Math.floor(S.time / 6), t = S.time % 6, bolt = k > 0.5 && Math.sin(n0 * 91.7) > 0 && (t < 0.09 || t > 0.16 && t < 0.22); // rain, and now and then lightning
@@ -2814,7 +2919,7 @@ function drawTruck(v) {
   const a = v.tip * 0.75, X = add(scale(f, Math.cos(a)), u, Math.sin(a)), Y = add(scale(u, Math.cos(a)), f, -Math.sin(a)), piv = at(-2.2, 0.75, 0), bat = (p, q, r = 0) => add(add(add(piv, X, p * k), Y, q * k), s, r * k), bb = (c, hx, hy, hz, col) => boxAt(c, X, Y, s, hx * k, hy * k, hz * k, col);
   if (M) drawPart(M.bed, piv, X, Y, s, k);
   else { bb(bat(1.55, 0.05), 1.6, 0.06, 0.98, YEL2); bb(bat(1.55, 0.5, -0.95), 1.6, 0.42, 0.05, YEL2); bb(bat(1.55, 0.5, 0.95), 1.6, 0.42, 0.05, YEL2); bb(bat(3.12, 0.55), 0.05, 0.48, 0.98, YEL2); }
-  const q = v.load.v / v.cap; if (q > 0.01) heapOn(bat(M ? 1.62 : 1.55, 0.12), X, Y, s, (M ? 1.44 : 1.5) * k, 0.9 * k, 1.08 * k * q, v.load);
+  const q = v.load.v / v.cap; if (q > 0.01) heapOn(bat(M ? 1.62 : 1.55, 0.12), X, Y, s, (M ? 1.44 : 1.5) * k, 0.9 * k, 1.08 * k * q, v.load, (1 - q) ** 2 * (v.heap === undefined ? 1 : Math.min(1, v.heap / v.load.v)), (v.heapAt || 0) * k, true);
 }
 // The sluice as st says it stands. tint: a ghost of it in that colour, for choosing its place.
 function drawPlant(st = SITE, tint) {
@@ -3012,19 +3117,24 @@ function drawPump(p, tint) {
   if (!tint && p.q) for (let k = 0; k < 4; k++) { const t = (S.time * 3 + k / 4) % 1; flat([a[0] + c * t * 0.8, a[1] - t * t * 0.3, a[2] + s * t * 0.8], 0.07, 0.05, 0.07, WATERC); }
 }
 // Dirt in a bed, a bucket or a bin: a mound h high in the middle and half that at its edges, on (c) and hx by hz across, with lumps of what is in it on top.
-function heapMesh() {
-  const y = (a, b) => { const u = a / 4 - 1, v = b / 3 - 1; return 0.45 + 0.5 * (1 - u * u) * (1 - v * v) + 0.1 * (hash(a, b, 3) - 0.5); }, p = (a, b) => [a / 4 - 1, y(a, b), b / 3 - 1], P = [], Nn = [];
-  const tri = (a, b, c) => { let n = norm(cross(add(b, a, -1), add(c, a, -1))); if (n[1] < 0 || Math.abs(n[1]) < 1e-6 && n[0] * a[0] + n[2] * a[2] < 0) n = scale(n, -1); P.push(...a, ...b, ...c); Nn.push(...n, ...n, ...n); };
-  for (let a = 0; a < 8; a++) for (let b = 0; b < 6; b++) { tri(p(a, b), p(a + 1, b), p(a, b + 1)); tri(p(a + 1, b), p(a + 1, b + 1), p(a, b + 1)); }
-  const wall = (p, q) => { const p0 = [p[0], 0, p[2]], q0 = [q[0], 0, q[2]]; tri(p, q, p0); tri(q, q0, p0); };
-  for (let a = 0; a < 8; a++) for (const b of [0, 6]) wall(p(a, b), p(a + 1, b)); for (let b = 0; b < 6; b++) for (const a of [0, 8]) wall(p(a, b), p(a, b + 1));
+const MOUND = (u, v) => { const r = Math.hypot(u, v); return Math.max(-0.2, 1 - 0.5 * r - 0.5 * r * r); }; // the shape of dirt poured on one spot: round, steep at the foot
+const HEAPED = (u, v) => 0.45 + 0.5 * (1 - u * u) * (1 - v * v), TAILED = (u, v) => HEAPED(u, v) * Math.min(1, 0.06 + 1.9 * (1 + u)); // a load between four walls, and one that runs out at an open tail
+function heapMesh(top0 = HEAPED) { // smooth on top, so a wide heap in the hopper does not show as a board of triangles
+  const A = 14, B = 12, y = (a, b) => { const u = a / A * 2 - 1, v = b / B * 2 - 1; return top0(u, v) + 0.05 * Math.sin(5.1 * u + 1.3 * v + 0.7) * Math.cos(4.3 * v - 1.9 * u) + 0.05 * (hash(a, b, 3) - 0.5); }, p = (a, b) => [a / A * 2 - 1, y(a, b), b / B * 2 - 1], P = [], Nn = [];
+  const top = (a, b) => { P.push(...p(a, b)); Nn.push(...scale(norm([(y(a - 1, b) - y(a + 1, b)) * A / 4, 1, (y(a, b - 1) - y(a, b + 1)) * B / 4]), 2)); };
+  for (let a = 0; a < A; a++) for (let b = 0; b < B; b++) for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 0], [1, 1], [0, 1]]) top(a + i, b + j);
+  const wall = (p, q) => { const p0 = [p[0], Math.min(0, p[1] - 0.1), p[2]], q0 = [q[0], Math.min(0, q[1] - 0.1), q[2]]; let n = norm(cross(add(q, p, -1), add(p0, p, -1))); if (n[0] * p[0] + n[2] * p[2] < 0) n = scale(n, -1); P.push(...p, ...q, ...p0, ...q, ...q0, ...p0); for (let k = 0; k < 6; k++) Nn.push(...n); };
+  for (let a = 0; a < A; a++) for (const b of [0, B]) wall(p(a, b), p(a + 1, b)); for (let b = 0; b < B; b++) for (const a of [0, A]) wall(p(a, b), p(a, b + 1));
   return [P, Nn];
 }
 let piles = [], scrub = [];
-function heapOn(c, X, Y, Z, hx, hz, h, L) {
-  if (!piles.length || piles[0].k > 60) return; putInst(piles[0], c, X, Y, Z, 0, hx, h, hz, hue(L));
-  const n = Math.min(24, 5 + 12 * hx * hz);
-  for (let k = 0; k < n; k++) { const u = ((k * 0.7549 + 0.3) % 1 * 2 - 1) * 0.86, v = ((k * 0.5698 + 0.1) % 1 * 2 - 1) * 0.86, y = h * (0.42 + 0.5 * (1 - u * u) * (1 - v * v)), t = (k * 0.618 + 0.2) % 1 * L.v, r = Math.min(0.13, h * 0.6) * (0.55 + 0.6 * (k * 0.382 % 1)), i = t < L.r ? 1 : t < L.r + L.s ? 2 : 0; putInst(piles[1], add(add(c, X, u * hx), Z, v * hz), X, Y, Z, y, r, r * 0.8, r, LUMPS[i][k % 3]); }
+function heapOn(c, X, Y, Z, hx, hz, h, L, m = 0, o = 0, tail = false) { // m: the share of it that stands in a mound where it was poured, o along X from the middle. The rest lies level.
+  if (!piles.length || piles[0].k > 60 || piles[1].k > 2480) return; const h1 = h * (1 - m), dy = -0.07 * m * hz, V = m * h * hx * hz, R = Math.min(0.98 * hz, Math.cbrt(2.74 * V)), Rx = m && Math.min(0.98 * hx, Math.max(R, 2.74 * V / (R * R))), H = m && 2.05 * V / (R * Rx), y0 = Math.max(0, dy + 0.42 * h1), at = clamp(o, Math.min(hx - Rx, Rx - (tail ? 0.75 : 1) * hx), hx - Rx);
+  const top = (u, v) => Math.max(dy + h1 * ((tail ? TAILED : HEAPED)(u, v) - 0.03), m ? y0 + H * MOUND((u * hx - at) / Rx, v * hz / R) : 0);
+  putInst(piles[tail ? 3 : 0], c, X, Y, Z, dy, hx, h1, hz, hue(L)); if (m) putInst(piles[2], add(c, X, at), X, Y, Z, y0, Rx, H, R, hue(L));
+  const n = Math.min(60, 5 + 12 * hx * hz);
+  for (let k = 0; k < n; k++) { const u = ((k * 0.7549 + 0.3) % 1 * 2 - 1) * 0.86, v = ((k * 0.5698 + 0.1) % 1 * 2 - 1) * 0.86, y = top(u, v), t = (k * 0.618 + 0.2) % 1 * L.v, r = Math.min(0.13, h * 0.6) * (0.55 + 0.6 * (k * 0.382 % 1)), i = t < L.r ? 1 : t < L.r + L.s ? 2 : 0; if (y > 0) putInst(piles[1], add(add(c, X, u * hx), Z, v * hz), X, Y, Z, y, r, r * 0.8, r, LUMPS[i][k % 3]); }
+  for (let k = 0, m = Math.min(40, n * (L.g || 0) / L.v * YDV / 15); k < m; k++) { const u = ((k * 0.7549 + 0.62) % 1 * 2 - 1) * 0.88, v = ((k * 0.5698 + 0.47) % 1 * 2 - 1) * 0.88, r = 0.028 + 0.022 * (k * 0.382 % 1), y = top(u, v); if (y > 0) putInst(piles[1], add(add(c, X, u * hx), Z, v * hz), X, Y, Z, y + 0.04 * h + 0.02, r, r, r, GOLDC); } // gold shows in a load as it does in the ground, the more the richer the load is
 }
 const putInst = (m, P, X, Y, Z, y, sx, sy, sz, c) => { const o = m.k++ * INST, d = m.data; d[o] = X[0] * sx; d[o + 1] = X[1] * sx; d[o + 2] = X[2] * sx; d[o + 3] = 0; d[o + 4] = Y[0] * sy; d[o + 5] = Y[1] * sy; d[o + 6] = Y[2] * sy; d[o + 7] = 0; d[o + 8] = Z[0] * sz; d[o + 9] = Z[1] * sz; d[o + 10] = Z[2] * sz; d[o + 11] = 0; d[o + 12] = P[0] + Y[0] * y; d[o + 13] = P[1] + Y[1] * y; d[o + 14] = P[2] + Y[2] * y; d[o + 15] = 1; d[o + 16] = c[0]; d[o + 17] = c[1]; d[o + 18] = c[2]; }; // one more of mesh m: at P and y up its own axis
 const BARK = [[0.33, 0.24, 0.17], [0.76, 0.74, 0.68]];
@@ -3072,6 +3182,33 @@ function drawDucks() { // three on each pond dug for the county: they paddle abo
     boxAt(at(0.13, 0.16), f, UPV, s, 0.035, 0.07, 0.035, hd); boxAt(at(0.16, 0.25), f, UPV, s, 0.065, 0.05, 0.05, hd); boxAt(at(0.25, 0.24), f, UPV, s, 0.04, 0.015, 0.03, [0.9, 0.6, 0.15]);
   }
 }
+const HOUSE = { 'assay office': [[0.86, 0.82, 0.72], [0.22, 0.36, 0.3]], store: [[0.62, 0.34, 0.24], [0.88, 0.82, 0.68]], schoolhouse: [[0.66, 0.2, 0.16], [0.92, 0.9, 0.84]], house: [[0.6, 0.46, 0.3], [0.88, 0.84, 0.74]] }, PANE = [0.34, 0.46, 0.54], SHINGLE = [0.3, 0.24, 0.2], STONEC = [0.5, 0.49, 0.47];
+function drawTown() { // what the county has built. A building goes up in BUILD_T seconds: walls, then roof, then front
+  for (const b of S.built) {
+    if (b.k === 'pond') drawCows(b); if (!b.hl) continue; const q = clamp((S.time - b.at) / BUILD_T, 0, 1), [W, T] = HOUSE[b.b] || HOUSE.house, X = [Math.cos(b.yaw), 0, Math.sin(b.yaw)], F = [-X[2] * b.s, 0, X[0] * b.s], { hl, hw } = b, H = 2.5 * Math.min(1, q / 0.55), lit = stormK() > 0.05 ? [2.2, 1.8, 1] : PANE;
+    const at = (a, h, d) => [b.x + X[0] * a + F[0] * d, b.y + h, b.z + X[2] * a + F[2] * d], bx = (a, h, d, ha, hh, hd, c) => boxAt(at(a, h, d), X, UPV, F, ha, hh, hd, c);
+    bx(0, -0.55, 0, hl + 0.08, 0.7, hw + 0.08, STONEC); bx(0, 0.15 + H / 2, 0, hl, H / 2, hw, W); for (const a of [-hl, hl]) for (const d of [-hw, hw]) bx(a, 0.15 + H / 2, d, 0.09, H / 2, 0.09, T); // footing, walls, corner boards
+    if (q < 0.55) continue; const top = 0.15 + H, shop = b.b === 'store' || b.b === 'assay office', rise = hw * (shop ? 0.4 : 0.75), run = hw + 0.3, len = Math.hypot(run, rise * run / hw);
+    for (const e of [-1, 1]) { const S1 = norm([F[0] * e * run, -rise * run / hw, F[2] * e * run]), N = norm([F[0] * e * rise, hw, F[2] * e * rise]); boxAt(at(0, top + rise - rise * run / hw / 2 + 0.06, e * run / 2), X, N, S1, (hl + 0.3) * clamp((q - 0.5) * 4, 0, 1), 0.07, len / 2, SHINGLE); } // the two slopes of the roof
+    for (let k = 0; k < 6; k++) bx(0, top + (k + 0.5) * rise / 6, 0, hl - 0.01, rise / 12, hw * (1 - (k + 1) / 6), W); // and the gables under them
+    if (q < 0.8) continue; const f = hw + 0.03;
+    bx(0, 1.15, f, 0.52, 1, 0.04, T); bx(0, 1.1, f + 0.03, 0.42, 0.92, 0.04, [0.27, 0.18, 0.12]); bx(0.28, 1.05, f + 0.08, 0.04, 0.04, 0.03, GOLDC); // the door
+    const win = (a, d, side) => { const c = side ? at(a, 1.5, d) : at(a, 1.5, d), A = side ? F : X, B2 = side ? X : F; boxAt(c, A, UPV, B2, 0.46, 0.52, 0.04, T); boxAt(c, A, UPV, B2, 0.37, 0.43, 0.06, lit); boxAt(c, A, UPV, B2, 0.03, 0.43, 0.075, T); boxAt(c, A, UPV, B2, 0.37, 0.03, 0.075, T); };
+    for (const a of [-1, 1]) { win(a * hl * 0.6, f, 0); win(a * hl * 0.6, -f, 0); win(a * (hl + 0.03), 0, 1); }
+    if (shop) { // a false front with the name on it, and a porch
+      bx(0, top + 0.55, f + 0.05, hl + 0.15, 0.75, 0.07, W); bx(0, top + 1.33, f + 0.07, hl + 0.25, 0.07, 0.14, T); bx(0, top + 0.62, f + 0.14, hl * 0.72, 0.32, 0.03, T);
+      bx(0, 0.05, f + 0.6, hl, 0.1, 0.6, [0.46, 0.36, 0.25]); for (const a of [-hl + 0.12, -hl * 0.36, hl * 0.36, hl - 0.12]) bx(a, 1.2, f + 1.1, 0.06, 1.1, 0.06, T); bx(0, 2.3, f + 0.62, hl + 0.1, 0.06, 0.68, SHINGLE);
+    } else { bx(-hl * 0.55, top + rise * 0.9, -hw * 0.35, 0.24, rise * 0.75, 0.24, [0.5, 0.3, 0.24]); bx(0, 0.02, f + 0.4, 0.8, 0.1, 0.4, STONEC); } // a chimney and a step
+    if (b.b === 'schoolhouse') { bx(hl * 0.6, top + rise + 0.45, 0, 0.42, 0.55, 0.42, T); bx(hl * 0.6, top + rise + 0.5, 0, 0.44, 0.3, 0.3, [0.2, 0.16, 0.13]); putInst(wood[0], at(hl * 0.6, top + rise + 0.98, 0), X, UPV, F, 0, 0.62, 0.8, 0.62, SHINGLE); } // the bell
+  }
+}
+function drawCows(b) { // two at each stock pond, on its bank with their heads down
+  for (const k of [0, 1]) {
+    const x = k ? b.x1 + 1.4 : (b.x0 + b.x1) / 2 - 1, z = k ? (b.z0 + b.z1) / 2 + 0.8 : b.z1 + 1.5, y = groundAt(x, z), a = (k ? 2.6 : -1.9) + 0.25 * Math.sin(S.time * 0.11 + 2 * k), f = [Math.cos(a), 0, Math.sin(a)], s = [-f[2], 0, f[0]], C = k ? [0.42, 0.26, 0.17] : [0.86, 0.83, 0.78], P = k ? [0.86, 0.83, 0.78] : [0.2, 0.17, 0.15], dn = 0.5 + 0.5 * Math.sin(S.time * 0.23 + 3 * k), at = (l, h, d) => [x + f[0] * l + s[0] * d, y + h, z + f[2] * l + s[2] * d], hd = lerp(1.05, 0.32, clamp(dn * 1.6 - 0.2, 0, 1));
+    for (const l of [-0.48, 0.48]) for (const d of [-0.2, 0.2]) boxAt(at(l, 0.32, d), f, UPV, s, 0.07, 0.34, 0.07, C); boxAt(at(0, 0.88, 0), f, UPV, s, 0.68, 0.31, 0.3, C); boxAt(at(-0.12, 0.95, 0), f, UPV, s, 0.24, 0.25, 0.31, P);
+    beam(at(0.6, 1, 0), at(0.98, hd + 0.05, 0), 0.12, C); boxAt(at(1.1, hd, 0), f, UPV, s, 0.2, 0.13, 0.13, P); boxAt(at(1.29, hd - 0.03, 0), f, UPV, s, 0.05, 0.09, 0.1, [0.78, 0.6, 0.54]); for (const d of [-0.18, 0.18]) boxAt(at(0.98, hd + 0.12, d), f, UPV, s, 0.03, 0.04, 0.08, C); boxAt(at(-0.72, 0.8, 0), f, UPV, s, 0.025, 0.3, 0.025, P);
+  }
+}
 function lightUp() { // in a storm the machines and the miners put their lamps on
   lampN = 0; if (stormK() < 0.05) return; const on = (x, y, z, a, s) => { if (lampN < 12) LAMPS.set([x, y, z, a], 4 * lampN++); for (const c of [-1, 1]) flat([x - Math.sin(a) * 0.35 * s * c, y, z + Math.cos(a) * 0.35 * s * c], 0.07 * s, 0.07 * s, 0.07 * s, [2.6, 2.2, 1.3]); };
   for (const v of VEHS) { const a = v.cab ?? v.yaw; on(v.x + Math.cos(a) * v.hl * 0.75, v.y + 1.9 * v.s, v.z + Math.sin(a) * v.hl * 0.75, a, v.s); }
@@ -3090,7 +3227,7 @@ function render() {
   const B = camBasis(), ax = cam.zoom * W / H, z = cam.zoom, T = cam.t;
   const vp = new Float32Array([B.r[0] / ax, B.up[0] / z, B.fw[0] / FAR, 0, B.r[1] / ax, B.up[1] / z, B.fw[1] / FAR, 0, B.r[2] / ax, B.up[2] / z, B.fw[2] / FAR, 0, -dot(T, B.r) / ax, -dot(T, B.up) / z, -dot(T, B.fw) / FAR, 1]);
   // everything that is not ground: boxes, the parts of models, loose dirt
-  nInst = 0; partQ.length = 0; for (const m of piles) m.k = 0; drawWorld(); drawStones(); drawDucks(); lightUp(); for (const m of VEHS) KIND[m.kind].draw(m); for (const p of PLAYERS) if (!p.veh) { turn(p); drawMiner(); if (p !== ME) flat([p.x, p.y + 1.72, p.z], 0.07, 0.07, 0.07, TINT[p.n % 4]); } turn(ME);
+  nInst = 0; partQ.length = 0; for (const m of piles) m.k = 0; drawWorld(); drawStones(); drawDucks(); drawTown(); lightUp(); for (const m of VEHS) KIND[m.kind].draw(m); for (const p of PLAYERS) if (!p.veh) { turn(p); drawMiner(); if (p !== ME) flat([p.x, p.y + 1.72, p.z], 0.07, 0.07, 0.07, TINT[p.n % 4]); } turn(ME);
   for (let k = 0; k < balls.length; k++) { const b = balls[k], p = b.translation(), c = b.g > BV / YDV * 40 ? [0.95, 0.76, 0.25] : LUMPS[b.rk][b.shade]; 
     // Dirt does not spin in the physics. The picture turns each lump by how far it has come, so a moving lump tumbles and no two lie alike.
     const a = b.n * 2.4 - (p.x + p.y * 0.5) / BALL_R / 2, t = b.n * 1.7 + (p.z + p.y * 0.5) / BALL_R / 2, ca = Math.cos(a), sa = Math.sin(a), ct = Math.cos(t), st = Math.sin(t);
@@ -3148,7 +3285,9 @@ cv.addEventListener('mousedown', e => { audioInit(); if (e.button === 0) { inp.d
 addEventListener('mouseup', e => { if (e.button === 0) inp.dig = 0; if (e.button === 2) inp.dump = 0; });
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('blur', () => { inp.w = inp.a = inp.s = inp.d = inp.dig = inp.dump = inp.e = inp.f = 0; });
-addEventListener('wheel', e => { if (PL.placing) edge.wheel = (edge.wheel || 0) + Math.sign(e.deltaY); else if (S.mode === 'play') cam.zoom = clamp(cam.zoom * (e.deltaY > 0 ? 1.1 : 0.9), 5, 30); }, { passive: true });
+// ponytail: one notch in 70 ms at the most, so that the run-on of a trackpad does not throw the blade from end to end. Add the travel up if that feels slow.
+addEventListener('wheel', e => { const s = Math.sign(e.deltaY || e.deltaX); if (!s || S.mode !== 'play') return; // with Shift held some systems send the wheel sideways
+  if (PL.placing) edge.wheel = (edge.wheel || 0) + s; else if (e.shiftKey || !trims(PL.veh)) cam.zoom = clamp(cam.zoom * (s > 0 ? 1.1 : 0.9), 5, 30); else if (e.timeStamp - wheelT > 70) { wheelT = e.timeStamp; edge.wheel = (edge.wheel || 0) + s; } }, { passive: true }); let wheelT = 0;
 
 // ---------- self-check: open iso/index.html?selftest
 function selfTest() {
@@ -3190,8 +3329,8 @@ function selfTest() {
   ok(atCut && Math.abs(PL.x - 60) < 0.01 && Math.abs(PL.z - 41.5) < 0.01, 'H hops an empty-handed miner to the camp and back to the diggings');
   put(L.x + 0.3, L.z + 1.3); tap('q'); run(70); const fl = S.flags[0]; put(100, 33.5); tap('q'); run(70);
   ok(fl && fl.v > 15 && S.flags.length === 2, 'a sample on the starter lens reads good pay: $' + (fl ? fl.v.toFixed(0) : '?') + ' a foot; out on tract three it reads $' + (S.flags[1] ? S.flags[1].v.toFixed(1) : '?'));
-  { const F = S.flags, at = [PL.x, PL.z, S.up.discover, S.stats.samples]; S.flags = []; [PL.x, PL.z] = [LENS[0].x, LENS[0].z]; S.up.discover = 0; finishProspect(); S.up.discover = 2; finishProspect(); const [a, b] = S.flags; S.flags = F; [PL.x, PL.z, S.up.discover, S.stats.samples] = at;
-    ok(a.c.length === 5 && !a.r && b.r && b.c.length > 5 && a.c.every((v, k) => v === b.c[k]), 'the stick beside a flag shows the pay by the half metre: a pan reads ' + a.c.length + ' of them, a core all ' + b.c.length + ' down to bedrock: ' + b.c.join(' ')); }
+  { const F = S.flags, at = [PL.x, PL.z, S.up.discover, S.stats.samples]; S.flags = []; [PL.x, PL.z] = [LENS[0].x, LENS[0].z]; S.up.discover = 0; finishProspect(); const a = S.flags[0]; S.up.discover = 2; finishProspect(); const b = S.flags[0], once = S.flags.length === 1; S.flags = F; [PL.x, PL.z, S.up.discover, S.stats.samples] = at;
+    ok(once && a.c.length === 5 && !a.r && b.r && b.c.length > 5 && a.c.every((v, k) => v === b.c[k]), 'the stick beside a flag shows the pay by the half metre: a pan reads ' + a.c.length + ' of them, a core in its place all ' + b.c.length + ' down to bedrock: ' + b.c.join(' ')); }
   { // detector, core drill, survey
     const sig = [], D = LENS.filter(l => l.d > 2.2).sort((a, b) => b.p - a.p)[0]; for (let x = 40; x < 118; x += 6) for (let z = 4; z < 62; z += 6) sig.push(detectorSignal(x, z));
     S.up.discover = 1; put(L.x, L.z); run(60); const on = PL.det; put(camp().x - 5, camp().z + 4); run(60);
@@ -3372,6 +3511,11 @@ function selfTest() {
         for (let ix = 72; ix <= 140; ix++) for (let iz = 144; iz <= 168; iz++) { const i = vi(ix, iz); if (fill[i] > 0) { G.creekV += takeTop(i, fill[i], 0)[0]; touch(ix, iz); } } while (queue.length) slump(); // the spoil out of the way
         park(dz, 24, z0, 0); edge.g = 1; run(1); const x0 = dz.gx; for (let k = 0; k < 3; k++) { park(dz, 24, z0, 0); pass(x0 + 3); } const r2 = off(x0 + 0.5, x0 + 3), fall = groundAt(x0, z0) - groundAt(x0 + 3, z0); inp.dig = 1; run(2); const dug = !dz.hold; inp.dig = 0; edge.g = 1; run(1); edge.g = 1; run(1);
         ok(r0 > 0.2 && r1 < 0.06 && kept && r2 < 0.08 && Math.abs(fall - 0.54) < 0.08 && dug && dz.gk === 0, 'a dozer holds a grade: three passes over a slope with heaps and holes on it, ' + r0.toFixed(2) + ' m off level, leave it ' + (r1 * 100).toFixed(1) + ' cm off, and the ramp it cuts falls ' + fall.toFixed(2) + ' m in 3, ' + (r2 * 100).toFixed(1) + ' cm off its line at the most'); }
+      { // the wheel: the blade strikes a bed of loose dirt off at the height it is set to, and a level that is held moves with it
+        const strip = () => { for (let ix = 32; ix <= 140; ix++) for (let iz = 144; iz <= 168; iz++) { const i = vi(ix, iz); if (fill[i] > 0) { const t = takeTop(i, fill[i], 0); G.creekV += t[0]; G.creek += t[1]; touch(ix, iz); } } while (queue.length) slump(); }, mean = (a, b) => { let s = 0, n = 0; for (let x = a; x <= b; x += 0.25) for (let z = z0 - 0.5; z <= z0 + 0.5; z += 0.25) { s += fill[nearI(x, z)]; n++; } return s / n; };
+        const job1 = S.job; S.job = null; const R = [0, 2, 4].map(up => { strip(); for (let ix = 46; ix <= 66; ix++) for (let iz = 148; iz <= 164; iz++) lay(ix, iz, 0.3, 0, 0); while (queue.length) slump(); park(dz, 8, z0, 0); PL.veh = dz; dz.rest = 0; if (up) { edge.wheel = -up; run(1); } inp.w = 1; let n = 0; while (dz.x < 13.5 && n++ < 900) run(1); inp.w = 0; return mean(11.75, 12.75); });
+        edge.wheel = -99; run(1); const top = dz.rest; edge.wheel = 99; run(1); const low = dz.rest; edge.wheel = -6; run(1); const back = dz.rest === 0; strip(); park(dz, 24, z0, 0); edge.g = 1; run(1); const y0 = dz.gy; edge.wheel = 3; run(1); const moved = dz.gy - y0, txt = setTo(dz); edge.g = edge.wheel = 0; while (dz.gk) { edge.g = 1; run(1); } dz.rest = 0; strip(); S.job = job1;
+        ok(R[0] < 0.03 && Math.abs(R[1] - 0.1) < 0.03 && Math.abs(R[2] - 0.2) < 0.03 && top === RAISE - NOTCH && Math.abs(low + CUT) < 1e-9 && back && Math.abs(moved + 0.15) < 1e-6 && txt === 'level −15 cm', 'the wheel sets the blade: one pass over 30 cm of loose dirt leaves ' + R.map(q => (q * 100).toFixed(0)).join(', ') + ' cm with the blade level, 10 and 20 cm up, and it moves a level that is held: ' + txt); }
       { // a hired driver: shown one trip of the truck, it waits for a load, hauls it to the same place, tips it and comes back. Climbing in takes the wheel back
         const z1 = 49, x0 = 9, w0 = S.wages, sb = S.sandbox, heap = () => loose(11, 22, z1 - 4, z1 + 4), clear = () => { for (let ix = 28; ix <= 108; ix++) for (let iz = 176; iz <= 216; iz++) { const i = vi(ix, iz); if (fill[i] > 0) { const t = takeTop(i, fill[i], 0); G.creekV += t[0]; G.creek += t[1]; touch(ix, iz); } } while (queue.length) slump(); }; S.sandbox = false; clear();
         park(tr, x0, z1, 0); PL.veh = tr; empty(tr.load); v0 = vol(); made = gold(); const fillUp = () => { const h = 12 * YDV - tr.load.v; tr.load.v += h; v0 += h; }; fillUp();
@@ -3382,7 +3526,14 @@ function selfTest() {
         const c0 = S.cash, was = S.job, got = [], b0 = beat; for (const k of ['pad', 'cellar', 'bank', 'road', 'pond']) { const j = newJob(k); if (!j) continue; const was2 = k === 'pond' && [base, fill, hgt, LY, fgold, frock, fgrav, skin].map(a => [a, a.slice()]); S.job = j; const c1 = S.cash; beat = 0; tickJob(); const open = S.job === j && S.cash === c1 && j.pct < 0.9;
           onJob(j, i => { const ix = (i / VZ) | 0, iz = i - ix * VZ, h = hgt[i] - j.y; if (k === 'road') { lay(ix, iz, 0.1, 0, 0, 0.1); trod[i] = 200; } else if (h > 0) takeTop(i, Math.min(fill[i], h), Math.max(0, h - fill[i])); else if (k !== 'cellar') lay(ix, iz, -h, 0, 0); if (k === 'pond') addWater(ix, iz, 0.3); });
           tickJob(); if (was2) { onJob(j, i => wat[i] = 0); wetBox(); for (const [a, b] of was2) a.set(b); glAll = true; } if (open && !S.job && S.cash === c1 + j.pay && j.pay >= 250 && j.pay < 2500) got.push(k + ' $' + j.pay); }
-        ok(got.length === 5 && S.ducks.length === 1, 'the county pays for earthwork on your own ground the moment it is as marked: ' + got.join(', ')); S.ducks = []; S.cash = c0; S.job = was; beat = b0; while (queue.length) slump(); v0 = vol(); made = gold(); }
+        ok(got.length === 5 && S.ducks.length === 1, 'the county pays for earthwork on your own ground the moment it is as marked: ' + got.join(', '));
+        { // the county keeps that ground: nobody digs it, what is spilled on it comes off, and a building stands there, solid. The first of them buys gold
+          const [pd, hs] = ['pad', 'cellar'].map(k => S.built.find(b => b.k === k)), at = [PL.x, PL.z, PL.veh, S.gold, S.adv, S.cash, G.sold], V0 = VEHS.map(v => [v.x, v.z]); VEHS.forEach(v => { v.x = v.z = 3; }); PL.veh = null; PL.x = PL.z = 2; beat = 0; tickJob(); VEHS.forEach((v, k) => { [v.x, v.z] = V0[k]; });
+          const ix = Math.round(pd.x0 / CS) + 2, iz = Math.round(pd.z0 / CS) + 2, i = vi(ix, iz), a = vol(), h = hgt[i], none = takeTop(i, 0.4, 0.4)[0] === 0 && hgt[i] === h && loosen(i, 0.5, 1, RIPTO) === 0; lay(ix, iz, 0.3, 0, 0); const off = takeTop(i, 9, 9)[0] / CELL; G.creekV += off * CELL; const kept = Math.abs(vol() - a - 0.3 * CELL) < 1e-4;
+          pd.at = -99; PL.x = pd.x - Math.sin(pd.yaw) * pd.s * (pd.hw + 1); PL.z = pd.z + Math.cos(pd.yaw) * pd.s * (pd.hw + 1); PL.y = groundAt(PL.x, PL.z); const desk = !!counter(), g0 = G.sold + S.gold; S.gold += 5; sellGold(); const paid = S.cash - at[5], tr1 = VEHS[0], wall = !!inside(pd.x, pd.z) && !!bump({ ...tr1, x: pd.x - 9, z: pd.z, y: pd.y }, pd.x, pd.z, 0);
+          ok(pd.b === 'assay office' && hs.b === 'house' && pd.hl && hs.hl && none && Math.abs(off - 0.3) < 1e-3 && kept && desk && Math.abs(paid - (at[3] + 5) * saleMult()) < 0.01 && S.gold === 0 && Math.abs(G.sold - g0 - 5) < 1e-6 && wall, 'the county builds on that ground and keeps it: ' + [pd.b, hs.b].join(' and ') + ', no digging ' + none + ', ' + (off * 100).toFixed(0) + ' cm spilled on it comes off, its office pays ' + money(paid) + ' for the poke, and its walls are solid ' + wall);
+          [PL.x, PL.z, PL.veh, S.gold, S.adv, S.cash, G.sold] = at; S.built = []; pub.fill(0); }
+        S.ducks = []; S.cash = c0; S.job = was; beat = b0; while (queue.length) slump(); v0 = vol(); made = gold(); }
       { // powder: a charge breaks frozen ground to loose and throws some of it, and no dirt and no gold is lost
         let i0 = -1; for (let i = VZ * 20; i < NV - VZ * 20 && i0 < 0; i += 7) { const iz = i % VZ; if (iz > 14 && iz < NZ - 14 && kind[i] === 1 && dF[i] > 0.5 && fill[i] === 0 && [-10, 10, -10 * VZ, 10 * VZ].every(d => own[i + d] && wat[i + d] === 0)) i0 = i; }
         const x = ((i0 / VZ) | 0) * CS, z = (i0 % VZ) * CS, a = vol(), g0 = gold(), h0 = hgt[i0], b0 = base[i0], pw = S.up.powder, at = [PL.x, PL.z, PL.powAt]; S.up.powder = 1; PL.veh = null; PL.x = x - 1; PL.z = z; PL.powAt = 0; PL.aim.x = x; PL.aim.z = z; setCharge(); setCharge(); const one = BOOMS.length === 1; PL.x = x - 9; run(FUSE * 60 + 5); const flew = balls.length; run(400);
@@ -3425,6 +3576,8 @@ function selfTest() {
   // the rock breaker on reef quartz
   let reef = -1; for (let i = 0; i < NV && reef < 0; i++) if (kind[i] === 2 && i % VZ > 110 && i % VZ < 160) reef = i;
   const rx = ((reef / VZ) | 0) * CS, rz = (reef % VZ) * CS; S.up.breaker = 1;
+  { const at = [PL.x, PL.z], fl = S.flags, n = S.stats.samples; S.flags = []; PL.x = rx; PL.z = rz; finishProspect(); const f = S.flags[0], all = { ...f, s: null }, t = S.t, pu = S.up.pump; S.t = 300; S.up.pump = 1; const p = promise(f, 1), q = promise(all, 1); S.t = t; S.up.pump = pu; S.flags = fl; S.stats.samples = n; [PL.x, PL.z] = at;
+    ok(f.s && f.s.length === f.c.length && f.s.every((v, k) => v <= f.c[k]) && inQuartz(f) && !inQuartz(all) && p < 0.5 * q, 'a sample on a reef says that the gold is in quartz, and the guide counts only what a bucket digs: $' + p.toFixed(0) + ' in place of $' + q.toFixed(0)); }
   for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) { const i = reef + a * VZ + b; if (kind[i] === 2) { base[i] = orig[i] - dF[i]; setH(i); touch((i / VZ) | 0, i % VZ); } } // the cover stripped off the reef
   park(v, rx - 3.6, rz, 0); v.cab = 0; PL.veh = v; v.tool = 1; v0 = vol(); made = gold();
   inp.C = { x: rx, z: rz }; inp.dig = 1; run(900); inp.dig = 0; v.tool = 0;
@@ -3510,6 +3663,10 @@ function selfTest() {
     run(200); const rolled = q.x - x0, p = mk(70, z, 0.6), a = vol(), r0 = sum(frock); run(30); split(p); run(200); const got = vol() - a, rub = (sum(frock) - r0) * CELL;
     for (let k = 0; k < hole.length; k += 2) { base[hole[k]] = hole[k + 1]; setH(hole[k]); touch((hole[k] / VZ) | 0, hole[k] % VZ); } run(60); const up = q.y - groundAt(q.x, q.z);
     ok(who === 'stop shove stop - -' && rest > 0.5 && rest < 1.2 && rolled > 0.3 && up > 0 && !p.r && Math.abs(got - 3.2 * 0.216) < 0.02 && Math.abs(rub - got) < 0.02, 'a boulder stops a truck and a dozer shoves it (' + who + '), it rolls ' + rolled.toFixed(1) + ' m into a hole dug beside it, stays on top when the hole fills, and one that is split leaves its ' + (got / YDV).toFixed(1) + ' yd of rubble'); }
+  { // a truck that catches a boulder with its corner scrapes past, and one that meets it head-on stops
+    const none = !S.fleet.includes('truck'); if (none) { S.fleet.push('truck'); applyUpgrades(); } const t = VEHS.find(q => q.kind === 'truck'), at = [t.x, t.z, t.yaw, t.y, t.go, t.hand], all = STONES.splice(0), go = f => { park(t, 54, 46, 0); t.go = 0; t.hand = null; const lim = t.hw + 0.2 + 0.7 * 0.95, q = { x: 61, y: groundAt(61, 46) + 0.6, z: 46 + f * lim, r: 0.95 }; STONES.push(q); for (let k = 0; k < 240; k++) drive(t, 1, 0); STONES.pop(); return t.x - q.x; }, by = go(0.7), other = go(-0.7), on = go(0.1);
+    const p0 = [v.x, v.z, v.yaw, v.go], pass = f => { park(t, 60, 46, 1.57); park(v, 54, 46 + f, 0); v.go = 0; for (let k = 0; k < 300; k++) drive(v, 1, 0); return v.x - 60; }, clip = pass(t.hl + 0.3 * v.hw), square = pass(0); [v.x, v.z, v.yaw, v.go] = p0;
+    STONES.push(...all); [t.x, t.z, t.yaw, t.y, t.go, t.hand] = at; if (none) { S.fleet.pop(); applyUpgrades(); } ok(by > 1 && other > 3 && on < -2 && clip > 0.5 && square < -1, 'a machine scrapes past what it catches with a corner, a boulder or a parked truck (' + clip.toFixed(1) + ' m past it, and ' + square.toFixed(1) + ' square on), ' + by.toFixed(1) + ' and ' + other.toFixed(1) + ' m past it after four seconds, and stops ' + (-on).toFixed(1) + ' m short of one head-on'); }
   { // the storm: a warning, the creek up, dirt beside it gone, and gold on the bars after
     const t0 = S.t, x = 66, z = creekZ(66), d = () => wat[nearI(x, z)], g0 = G.creek, a = sum(fgold); S.storm = 0; storm.at = S.t - 5; deposit(x, z + 2.6, 0.6, 30, 0, 0); run(60); const warned = S.storm, d0 = d(); run(50 * 60); const d1 = d(), gone = G.creek - g0; run(45 * 60); const left = sum(fgold) - a - 30 + gone; storm.at = null; S.t = t0;
     ok(warned === 1 && d1 > d0 + 0.1 && d1 < 0.8 && gone > 15 && S.storm === 2 && left > 20 && left < 320, 'a storm is announced, raises the creek from ' + d0.toFixed(2) + ' to ' + d1.toFixed(2) + ' m, carries off $' + gone.toFixed(0) + ' in loose dirt, most of a $30 heap beside it among it, and leaves $' + left.toFixed(0) + ' on the bars'); }
@@ -3535,7 +3692,7 @@ function selfTest() {
   ok([1, 2, 3, 4, 12].map(leaseFor).join() === '300,400,500,650,5400' && creditFor(1) === 5000 && creditFor(12) === 27000, 'the lease starts at $300 and rises 30% a season; the bank lends $5,000 in season 1');
   { // prices: to work up to the biggest model of a kind, selling each machine for the next, costs within 2% of what the ladder of upgrades did before machines were sold one by one
     const was = { ex: 22800, dozer: 27400, truck: 8400 }, now = k => MACH.filter(m => m.kind === k).reduce((a, m, i, all) => a + (i < all.length - 1 ? m.c / 2 : m.c), 0);
-    ok(Object.keys(was).every(k => Math.abs(now(k) / was[k] - 1) < 0.02) && CAT.reduce((a, c) => a + c.tiers.reduce((b, t) => b + (t.c || 0), 0), 0) === 58350, 'working up to the biggest machine of a kind costs what it did: ' + Object.keys(was).map(k => money(now(k))).join(', ') + ', and all the gear costs $58,350, four pumps among it'); }
+    ok(Object.keys(was).every(k => Math.abs(now(k) / was[k] - 1) < 0.02) && CAT.reduce((a, c) => a + c.tiers.reduce((b, t) => b + (t.c || 0), 0), 0) === 50250, 'working up to the biggest machine of a kind costs what it did: ' + Object.keys(was).map(k => money(now(k))).join(', ') + ', and all the gear costs $50,250, one pump and one belt among it'); }
   { // the catalog sells any machine at any time, and any number of them; a line of gear sells any step above the one owned
     const keep = [S.cash, S.spent, S.fleet.slice(), { ...S.up }]; S.cash = 50000; S.spent = 0;
     const two = buy('m:dozer2') && buy('m:dozer2') && VEHS.filter(q => q.mid === 'dozer2').length === 2 && !owns('truck'), step = buy('force:3') && S.up.force === 3 && !buy('force:1') && !buy('ripper:9');
@@ -3543,6 +3700,9 @@ function selfTest() {
     ok(two && step && paid === S.spent - (S.fleet.length - 3) * 1900 && paid === 19000 + 6900 && S.fleet.length === FLEET_MAX && !buy('m:tank') && !buy('crush:1'), 'the catalog sells two Big Dozers before any small one, the Heavy Rams straight off for the price of all three steps, and no more than ' + FLEET_MAX + ' machines: ' + money(paid) + ' paid');
     { const c1 = S.cash, sp1 = S.spent, sold = buy('s:truck'); // a machine sells back at half its price, and the outfit is worth the same after as before
       ok(sold && S.cash === c1 + 950 && S.spent === sp1 - 1900 && S.fleet.length === FLEET_MAX - 1 && VEHS.length === FLEET_MAX - 1 && !buy('s:shovel') && !buy('s:nothing'), 'a Dump Truck sells back for half its price, and a machine that is not on the claim does not sell'); }
+    { const P0 = PUMPS.splice(0), B0 = BELTS.splice(0); S.up.pump = S.up.belt = 0; const c1 = S.cash, sp1 = S.spent; for (let i = 0; i < 7; i++) buy('pump:1'); for (let i = 0; i < 6; i++) buy('belt:1'); PUMPS[2].on = true; // pumps and belts are bought in any number, one price each, and sell back the same way: one not set down goes first
+      const had = PUMPS.length === 7 && BELTS.length === 6 && S.cash === c1 - 7 * 1200 - 6 * 1500 && !buy('pump:2'); for (let i = 0; i < 6; i++) buy('s:pump'); const left = PUMPS.length === 1 && PUMPS[0].on; while (buy('s:pump') || buy('s:belt')); const none = !PUMPS.length && !BELTS.length && !S.up.pump && !S.up.belt && S.spent === sp1 && S.cash === c1 - 7 * 600 - 6 * 750;
+      ok(had && left && none, 'seven pumps and six belts at one price each, and each sells back for half, the one set down last: ' + [had, left, none].join()); PUMPS.push(...P0); BELTS.push(...B0); }
     [S.cash, S.spent, S.fleet] = keep; Object.assign(S.up, keep[3]); applyUpgrades(); }
   let drawn = true; try { updateHud(); openShop(false); hideModal(); S.mode = 'play'; } catch (e) { drawn = e.message; }
   S.spent = 1800; ok(drawn === true && Math.abs(estate() - (S.cash - S.loan + 900)) < 0.01, 'the HUD and the catalog draw, and the outfit counts at half of what was paid for it: ' + drawn);
@@ -3552,7 +3712,9 @@ function selfTest() {
   ok(S.mode === 'summary' && Math.abs(S.cash - want) < 0.01 && Math.round(S.loan) === 4500, 'freeze-up sells the gold, pays the bank and the lease: cash ' + money(S.cash) + ', still owed ' + money(S.loan));
   { const c0 = S.cash, l0 = S.loan; S.sandbox = true; S.mode = 'play'; S.gold = 1000; S.t = DT / 2; tick(); const got = S.cash - c0; S.sandbox = false;
     ok(S.mode === 'summary' && Math.abs(got - 1000 * saleMult()) < 0.01 && S.loan === l0, 'a sandbox freeze-up sells the gold and takes no lease, no interest and no bank payment: ' + money(got)); }
-  S.up.pump = 2; PUMPS.push(Object.assign(newPump(), { on: true, x: 50, z: 37.5, yaw: 1 }), newPump()); S.up.belt = 1; BELTS.push(Object.assign(newBelt(), { on: true, x: 30, z: 40, yaw: 2 }));
+  { const k0 = [S.cash, S.loan, S.season, S.wages, S.gold], end = loan => { S.mode = 'play'; S.season = 2; S.loan = loan; S.cash = S.gold = S.wages = S.int = S.intN = 0; endSeason(); return S.mode; }, a = end(4000), owes = S.loan, left = S.cash, b = end(6900);
+    ok(a === 'summary' && left === 0 && Math.abs(owes - 4000 * (1 + LOAN_RATE) ** 4 - leaseFor(2)) < 1 && b === 'over', 'the bank lends what is short at freeze-up: ' + money(owes) + ' owed after it, and past its limit of ' + money(creditFor(2)) + ' the claim is gone'); [S.cash, S.loan, S.season, S.wages, S.gold] = k0; S.int = S.intN = 0; S.mode = 'summary'; }
+  S.up.pump = 2; PUMPS.push(Object.assign(newPump(), { on: true, x: 50, z: 37.5, yaw: 1 }), newPump()); S.up.belt = 1; BELTS.push(Object.assign(newBelt(), { on: true, x: 30, z: 40, yaw: 2 })); S.built = [{ k: 'pad', x0: 60, z0: 44, x1: 69, z1: 51, y: 3, b: 'store', x: 64, z: 47, yaw: 0, hl: 2.6, hw: 1.9, s: 1, at: 5 }, { k: 'moat', x0: 60, z0: 44, x1: 69, z1: 51, y: 3 }];
   const KEY = 'paystreak-iso-selftest', hs = sum(hgt), gs = sum(fgold), ws = sum(wat), ts = sum(trod), cash = S.cash, ly0 = LY.slice(), ls = LY.reduce((a, h) => a + h, 0), sk = skin.slice(), sts = JSON.stringify(STONES.map(packStone)); save(KEY); clearStones();
   S.cash = -1; S.fleet = []; for (let i = 0; i < NV; i += 7) { base[i] -= 0.2; fgold[i] += 1; } wat.fill(0); wetBox(); PUMPS.length = 0; BELTS.length = 0;
   const back = load(KEY); try { localStorage.removeItem(KEY); } catch (e) {}
@@ -3560,6 +3722,7 @@ function selfTest() {
     ok(back && ls > 1 && off < 1.01 && l1 <= ls && n < 0.01 * m && Math.abs(sum(fgrav)) > 1, 'and the layers of the loose ground with it, each to ' + off.toFixed(2) + ' of a millimetre or a cent: ' + n + ' of ' + m + ' points look different'); }
   ok(back && S.cash === cash && S.fleet.join() === 'mini' && Math.abs(sum(hgt) - hs) * CELL < 0.05 && Math.abs(sum(fgold) - gs) < 0.01 && ts > 0 && sum(trod) === ts, 'a save brings back the ground as it was dug, its gold, its roads and the books: off by ' + ((sum(hgt) - hs) * CELL).toExponential(1) + ' m3');
   ok(back && ws > 100 && Math.abs(sum(wat) - ws) < 1e-3 && wb[1] > wb[0] && PUMPS.length === 2 && PUMPS[0].on && PUMPS[0].x === 50 && PUMPS[0].z === 37.5 && PUMPS[0].yaw === 1 && !PUMPS[1].on && BELTS.length === 1 && BELTS[0].on && BELTS[0].x === 30 && BELTS[0].yaw === 2 && STONES.length === 2 && JSON.stringify(STONES.map(packStone)) === sts, 'and the boulders and the water where they stood, both pumps, one of them where it was set, and the belt: ' + (sum(wat) * CELL).toFixed(0) + ' m3 of water');
+  ok(back && S.built.length === 1 && S.built[0].b === 'store' && inside(64, 47) && pub[nearI(61, 45)] === 1 && pub[nearI(58, 45)] === 0 && stays[nearI(61, 45)] === hgt[nearI(61, 45)], 'and what the county has built, with its ground'); S.built = []; pub.fill(0);
   hideModal(); S.mode = 'play'; S.t = 1e9;
   testing = false; inp.C = null; cam.yaw = cam.yawT = Math.PI * 0.75;
   { const js = JSON.stringify({ accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }, { bufferView: 1, componentType: 5126, count: 3, type: 'VEC3' }, { bufferView: 2, componentType: 5123, count: 3, type: 'SCALAR' }], bufferViews: [{ byteOffset: 0 }, { byteOffset: 36 }, { byteOffset: 72 }], materials: [{ pbrMetallicRoughness: { baseColorFactor: [1, 0.5, 0, 1] } }], meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1 }, indices: 2, material: 0 }] }], nodes: [{ name: 'boom', mesh: 0 }] });
@@ -3587,9 +3750,17 @@ function selfTest() {
     const e = firstRig('ex'), t = firstRig('truck'), F = S.flags, said = [], hear = (re, f) => { if (f) f(); nextT = -9; const m = moveOn(); said.push(m && re.test(m.say) ? 1 : 0); }, by = (v, x, z) => { v.x = clamp(x, 3, LX - 3); v.z = clamp(z, 3, LZ - 3); };
     S.season = 2; S.step = 0; S.mode = 'play'; S.flags = []; PL.veh = e.crew = e.hand = t.crew = t.hand = null; e.on = t.on = 0; e.shown = t.shown = false; hear(/yellow specks/); const P = next || { x: 60, z: 40 };
     hear(/Good ground/, () => { by(e, P.x + 12, P.z); S.flags.push({ x: P.x, z: P.z, v: 40, d: 0 }); }); if (next && next.lot) { S.land.push(next.lot); stake(); hear(/Good ground/); } hear(/Drive the excavator/, () => { by(e, P.x + 12, P.z); by(t, P.x + 24, P.z); PL.veh = e; }); hear(/Now bring the truck/, () => by(e, P.x + 3, P.z)); hear(/Park the truck/, () => { PL.veh = t; }); hear(/Back into/, () => by(t, P.x + 7, P.z));
-    hear(/Show the driver/, () => { PL.veh = e; }); hear(/Press H/, () => { e.shown = true; }); hear(/learn the new way/, () => { PL.veh = null; e.on = 1; }); hear(/Back up to the hopper/, () => { PL.veh = t; t.load.v = 1; }); PL.veh = null; t.on = 1; nextT = -9; const rest = moveOn();
+    hear(/Show the driver/, () => { PL.veh = e; }); hear(/Press H/, () => { e.shown = true; }); hear(/learn the new way/, () => { PL.veh = null; e.on = 1; }); hear(/Back up to the hopper/, () => { PL.veh = t; t.load.v = t.cap; }); PL.veh = null; t.on = 1; nextT = -9; const rest = moveOn();
     S.tail = 40; S.pay = 0; e.on = 100; hear(/digs past your sample/); PL.veh = null; e.on = t.on = 0; t.load.v = 0; S.flags = F;
     ok(near.length > 5 && shown > 0.7 * near.length && said.every(q => q) && !rest, 'specks show over ' + shown + ' of ' + near.length + ' shallow streaks, and the second season leads from them to a crew that digs there: ' + said.join('')); }
+  { // a hired digger digs where the miner pointed, and fills any truck its arm reaches, not only one that stands where the first one stood
+    const e = firstRig('ex'), t = firstRig('truck'), ox = t.x, oz = t.z, p = exFrame(e).tip, dig = inp.dig, C = inp.C; t.x = e.x > 60 ? e.x - 30 : e.x + 30; t.z = e.z; t.load.v = 0; t.moved = 0;
+    e.crew = { way: [[e.x, e.z, e.yaw, 0, 0]], seen: 0 }; e.load.v = 0.01; inp.dig = 1; inp.C = { x: p[0] + 0.9, z: p[2] }; watchDig(e); const w = e.crew.way[1], aim = w ? Math.hypot(w[0] - inp.C.x, w[1] - inp.C.z) : 9; inp.dig = dig; inp.C = C;
+    e.hand = newPlayer(99); e.crew = { way: [[e.x, e.z, e.yaw, 0, 0], [e.x + 3, e.z, 0, 1, 0], [e.x, e.z + 5, 0, 2, 1]], m: 'dump', tm: 0, bad: new Set() }; e.load.v = 0.5 * e.cap; workDig(e); const far = e.say; t.x = e.x - 5; workDig(e); const by = e.say;
+    e.hand = e.crew = null; e.load.v = 0; t.x = ox; t.z = oz;
+    const s0 = S.step, trip = x => { t.crew = { way: [[x, SL.z, 0, 0, 0], [x, SL.z, 0, 1, 1]] }; t.on = 0; t.hand = null; S.step = 0; guide(); const r = [t.shown, !!t.crew].join(); t.crew = null; t.shown = false; return r; }, home = trip(SL.x + 4), astray = trip(SL.x + 20); S.step = s0;
+    ok(home === 'true,true' && astray === 'false,false', 'a truck driver has seen the trip once the load went in the hopper, and starts to watch again when it was tipped out on the way: ' + home + ' and ' + astray);
+    ok(aim < 0.01 && far === 'waiting for a truck' && by === 'dumping', 'a driver digs where you point (off by ' + aim.toFixed(2) + ' m), and fills a truck on either side: ' + far + ', then ' + by); }
   const pass = out.every(l => l[0] === 'o');
   document.title = 'selftest ' + (pass ? 'PASS' : 'FAIL'); $('test').textContent = 'SELFTEST ' + (pass ? 'PASS' : 'FAIL') + '   ' + ((performance.now() - t0) / ticks).toFixed(2) + ' ms a tick over ' + ticks + ' ticks, physics step at its worst ' + peak.toFixed(1) + ' ms\n' + out.join('\n');
 }

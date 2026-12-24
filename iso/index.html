@@ -43,6 +43,9 @@ h1,h2,h3,.slab{font-family:Rockwell,"Rockwell Nova","Roboto Slab","Courier New",
 #det i.on{background:var(--gold);box-shadow:0 0 6px var(--gold)}
 #coach{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:#241d16;border:1px solid #6b5a3a;padding:8px 16px;border-radius:4px;box-shadow:3px 3px 0 rgba(20,14,8,.45);max-width:min(760px,60vw);text-align:center;color:var(--ink)}
 #coach b{color:var(--gold)}
+#keys{position:absolute;right:10px;bottom:46px;display:grid;grid-template-columns:auto auto;gap:4px 9px;align-items:center;font-size:12.5px;max-width:270px}
+#keys span:nth-child(odd){text-align:right;white-space:nowrap}
+#keys .on{color:var(--gold);font-weight:700}
 kbd{font:600 12px ui-monospace,Menlo,monospace;background:#3a2f1f;border:1px solid #6b5a3a;border-bottom-width:2px;border-radius:4px;padding:0 5px;color:#ffe9a8}
 #modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(10,8,5,.72);overflow:auto;padding:20px}
 #modal.on{display:flex}
@@ -139,6 +142,7 @@ table.ledger tr.tot td{border-top:2px solid #2b2115;border-bottom:0;font-size:18
     <div id="detWrap" hidden><span class="lbl">Detector</span><div id="det"></div></div>
   </div>
   <div id="coach"></div>
+  <div id="keys" class="panel"></div>
 </div>
 <div id="modal"></div>
 <div id="net" style="position:fixed;right:10px;bottom:8px;font:11px/1.5 ui-monospace,Menlo,monospace;color:#b9ab8e;text-shadow:0 1px 0 #000;pointer-events:none;text-align:right;white-space:pre-line"><span id="netL"></span><br><span id="ver"></span></div>
