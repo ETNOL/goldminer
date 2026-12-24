@@ -14,6 +14,8 @@ h1,h2,h3,.slab{font-family:Rockwell,"Rockwell Nova","Roboto Slab","Courier New",
 #hud{position:fixed;inset:0;pointer-events:none}
 .panel{background:#241d16;border:1px solid #6b5a3a;border-radius:4px;padding:8px 12px;box-shadow:3px 3px 0 rgba(20,14,8,.45)}
 #top{position:absolute;top:10px;left:10px;right:10px;display:flex;gap:10px;justify-content:space-between;align-items:flex-start}
+[hidden]{display:none!important}
+*{scrollbar-color:#a8946a #e6d8b5}
 #top .panel{display:flex;flex-direction:column;gap:3px;min-width:190px}
 .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--dim)}
 .big{font:700 20px Rockwell,"Roboto Slab",serif;font-variant-numeric:tabular-nums}
@@ -22,10 +24,20 @@ h1,h2,h3,.slab{font-family:Rockwell,"Rockwell Nova","Roboto Slab","Courier New",
 .bar i{display:block;height:100%;width:0;background:var(--gold);transition:width .25s}
 #bTime{background:#8fb6d8}
 #pGold{min-width:300px!important}
-#toasts{position:absolute;top:116px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center}
+#toasts{position:absolute;top:132px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center}
 .toast{background:#241d16;border:1px solid var(--gold);color:var(--ink);padding:7px 14px;border-radius:20px;box-shadow:3px 3px 0 rgba(20,14,8,.4);animation:pop .25s ease-out;max-width:70vw;text-align:center}
 @keyframes pop{from{transform:translateY(-8px);opacity:0}}
 #bl{position:absolute;left:10px;bottom:10px;min-width:210px;display:flex;flex-direction:column;gap:4px}
+#left{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+#top #pCrew{display:grid;grid-template-columns:auto 1fr 34px;gap:2px 10px;align-items:center;font-size:12px;max-width:290px}
+#top #pStep{gap:2px;font-size:13px;color:var(--dim)}
+#pStep .now{color:var(--gold);font-weight:700}
+#pStep .past{opacity:.6}
+.start{grid-template-columns:repeat(3,1fr);margin:14px 0}
+.start .item{border:0}
+#pCrew b{white-space:nowrap}
+#pCrew p{grid-column:1/-1;margin:3px 0 0;color:var(--dim)}
+#pCrew .bar{height:6px}
 #det{display:flex;gap:2px;margin-top:3px}
 #det i{width:12px;height:14px;background:#0008;border-radius:2px}
 #det i.on{background:var(--gold);box-shadow:0 0 6px var(--gold)}
@@ -63,8 +75,16 @@ kbd{font:600 12px ui-monospace,Menlo,monospace;background:#3a2f1f;border:1px sol
 .item .sub .row{margin:2px 0 4px;flex-wrap:wrap}
 .item .btn.ghost{padding:3px 8px;font-size:12px;box-shadow:inset 0 0 0 1px #2b2115;white-space:nowrap}
 .shophead{position:sticky;top:-26px;z-index:2;margin:-26px -30px 0;padding:18px 30px 6px;background:#efe2c4;border-radius:4px 4px 0 0;box-shadow:inset 0 0 0 1px #c9b78d,inset 0 0 0 6px #efe2c4,inset 0 0 0 7px #c9b78d,0 8px 8px -8px rgba(43,33,21,.45)}
-.sec{font-size:13px;text-transform:uppercase;letter-spacing:.2em;color:#2b2115;margin:22px 0 -4px;display:flex;align-items:center;gap:12px}
-.sec::after{content:"";flex:1;border-top:2px solid #2b2115}
+.shophead{flex-wrap:wrap;gap:0 16px}
+.shophead>.wide{flex-basis:100%;margin:2px 0 0}
+.sheet:has(.shophead){min-height:calc(100vh - 40px)}
+.btn.ghost:disabled{background:transparent;color:#2b2115;opacity:.35}
+.purse{display:flex;align-items:center;gap:18px}
+.tabs{flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;align-items:center}
+.tab{pointer-events:auto;font:700 14px Rockwell,"Roboto Slab",serif;color:#6b5a3a;background:transparent;border:0;border-bottom:3px solid transparent;padding:7px 10px;cursor:pointer}
+.tab:hover{color:#2b2115}
+.tab.on{color:#2b2115;border-color:#c8871a}
+.tabs .btn{margin-left:auto;padding:7px 14px}
 .ic{float:left;width:88px;height:66px;margin:2px 10px 4px 0;border-radius:4px;background:#e6d5ab;box-shadow:inset 0 0 0 1px #c9b78d,2px 2px 0 rgba(43,33,21,.25)}
 .ic.off{filter:grayscale(1);opacity:.4}
 .card .next{border-top:1px dashed #c9b78d;padding-top:6px;margin-top:auto}
@@ -83,21 +103,32 @@ table.ledger tr.tot td{border-top:2px solid #2b2115;border-bottom:0;font-size:18
 <canvas id="ov" style="pointer-events:none"></canvas>
 <div id="hud" hidden>
   <div id="top">
+    <div id="left">
     <div class="panel" id="pSeason">
       <div class="row"><span class="lbl" id="hSeason">Season 1</span><span id="hDay">Day 1</span></div>
       <div class="bar"><i id="bTime"></i></div>
       <div class="row"><span class="lbl">Freeze-up in</span><span class="big" id="hTime">8:00</span></div>
+    </div>
+    <div class="panel" id="pStep" hidden></div>
+    <div class="panel" id="pCrew" hidden></div>
     </div>
     <div class="panel" id="pGold">
       <div class="row"><span class="lbl">Gold in the poke</span><span id="hPrice"></span></div>
       <div class="row"><span class="big" id="hGold" style="color:var(--gold)">0.000 oz</span><span id="hGoldUsd">$0</span></div>
       <div class="bar"><i id="bLease"></i></div>
       <div class="row"><span class="lbl" id="hLease">Lease due $500</span></div>
+      <div class="row"><span class="lbl">Your dirt pays</span><span id="hPay"></span></div>
     </div>
     <div class="panel" id="pCash">
       <div class="row"><span class="lbl">Cash</span><span class="big" id="hCash">$0</span></div>
       <div class="row"><span class="lbl">Tailings</span><span id="hTail"></span></div>
       <div class="row"><span class="lbl"><kbd>B</kbd> catalog</span><span class="lbl"><kbd>Esc</kbd> help</span></div>
+    </div>
+    <div class="panel" id="pJob" hidden>
+      <div class="row"><span class="lbl">County job</span><b id="hJobPay"></b></div>
+      <div class="row"><b id="hJob"></b></div>
+      <div class="bar"><i id="bJob" style="background:#8fc45a"></i></div>
+      <div class="row"><span class="lbl" id="hJobAt"></span></div>
     </div>
   </div>
   <div id="toasts"></div>
