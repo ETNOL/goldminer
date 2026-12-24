@@ -113,7 +113,7 @@ function sfx(n, a, gap = 0) { const now = performance.now(); if (gap && now - (P
 const S = {
   seed: QS.has('seed') ? +QS.get('seed') : (Math.random() * 1e9) | 0, season: 1, cash: 0, mode: 'title', deed: false, sandbox: false,
   up: { discover: 0, bucket: 0, force: 0, breaker: 0, ripper: 0, powder: 0, crush: 0, sluice: 0, pump: 0, belt: 0 }, fleet: [], spent: 0, land: [], offers: [],
-  gold: 0, tail: 0, wash: 0, pay: 0, t: SEASON_LEN, price: OZ, flags: [], det: 0, time: 0, loan: 0, int: 0, intN: 0, wages: 0, job: null, jobN: 0, jobT: 30, ducks: [], built: [], adv: 0,
+  gold: 0, tail: 0, wash: 0, pay: 0, t: SEASON_LEN, price: OZ, flags: [], det: 0, time: 0, loan: 0, int: 0, intN: 0, wages: 0, job: null, jobN: 0, jobT: 30, ducks: [], built: [], adv: 0, held: {},
   stats: { dug: 0, panned: 0, samples: 0, career: 0 }, tips: {}, step: 0,
 };
 // The valley is of six kinds of ground, in zones. sp, sr: how rich the shallow pay of a kind is and how wide it lies. dp: its deep pay. rate: its asking price, dollars a square metre.
@@ -187,7 +187,7 @@ function zoneAt(x, z) {
   const wx = x + (fbm(x / 9, z / 9, 41) - 0.5) * 8, wz = z + (fbm(x / 9, z / 9, 43) - 0.5) * 8; let s = null, d1 = 1e9, d2 = 1e9; // the lines between zones wander
   for (const q of ZONES) { const d = Math.hypot(q.x - wx, q.z - wz); if (d < d1) { d1 = d; s = q; } }
   for (const q of ZONES) if (q.g !== s.g) d2 = Math.min(d2, Math.hypot(q.x - wx, q.z - wz));
-  return { g: s.g, s, e: clamp(Math.min((d2 - d1) / 2, Math.hypot(Math.max(DISC.x0 - x, 0, x - DISC.x1), Math.max(DISC.z0 - z, 0, z - DISC.z1))) / 3, 0, 1) };
+  return { g: s.g, s, e: clamp(Math.min((d2 - d1) / 2, Math.hypot(Math.max(DISC.x0 - x, 0, x - DISC.x1), Math.max(DISC.z0 - z, 0, z - DISC.z1)) - 5 * Math.max(0, fbm(x / 5, z / 5, 47) - 0.3)) / 3, 0, 1) }; // the frost does not end along the pegs of the tract
 }
 const touching = (a, b) => (a.x1 === b.x0 || b.x1 === a.x0) && Math.min(a.z1, b.z1) > Math.max(a.z0, b.z0) || (a.z1 === b.z0 || b.z1 === a.z0) && Math.min(a.x1, b.x1) > Math.max(a.x0, b.x0);
 const held = p => S.land.includes(p), lotAt = (x, z) => { const on = r => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1; return S.land.find(on) || S.offers.find(on) || null; };
@@ -1012,16 +1012,24 @@ function hireKey(v) {
   if (far < 2) { quit(v, 'Nothing to repeat yet: the driver has not seen you go anywhere.'); return; }
   exitVeh(true); crewOn(v, way); toast('<b>Hired.</b> The driver takes the ' + v.name + ' from here, for ' + money(WAGE) + ' a minute. Climb in to take it back.');
 }
+// A truck driver leaves out the detours of the trip that was shown: where the way comes back to a place it passed, standing the same way, what lies between goes, unless a load was tipped there. A turn in three moves stays, for it ends facing another way.
+function straighten(way) {
+  const o = []; let s = 0; for (const q of way) { if (q[3]) s = o.length + 1; else for (let i = s; i < o.length - 6; i++) if (Math.hypot(o[i][0] - q[0], o[i][1] - q[1]) < 0.45 && Math.abs(angTo(o[i][2], q[2])) < 0.2) { o.length = i + 1; break; } o.push(q); }
+  return o;
+}
 function crewOn(v, way, fresh) { // the trip as the driver will drive it: there and back, or round
   if (DIGS[v.kind]) { // a digger stays where it stands. way: that place, then the spots it was shown, 1 to dig and 2 to dump, and whether a truck stood at that one
     if (!way.some(q => q[3] === 1) || !way.some(q => q[3] === 2)) return; if (fresh) { [v.x, v.z, v.yaw] = way[0]; v.y = pose(v.x, v.z, v.yaw, v.hl, v.hw).y; }
     v.crew = { way, P: [{ x: v.x, z: v.z, yaw: v.yaw, act: 0, t: 0, dir: 1, len: 0.01, far: 0 }], k: 0, e: 0, m: 'dig', at: null, tm: 0, had: 0, bad: new Set() }; v.hand = Object.assign(newPlayer(99), { veh: v }); v.on = 1e-3; v.busy = 1; v.off = 0; v.say = 'starting'; v.go = v.sw = 0; return;
   }
-  const n = way.length, a = way[0], z = way[n - 1], round = Math.hypot(a[0] - z[0], a[1] - z[1]) < 3 && Math.abs(angTo(a[2], z[2])) < 0.6;
+  if (v.kind === 'truck') way = straighten(way); const n = way.length, a = way[0], z = way[n - 1], round = Math.hypot(a[0] - z[0], a[1] - z[1]) < 3 && Math.abs(angTo(a[2], z[2])) < 0.6;
   const P = way.concat(round ? [] : way.slice(1, n - 1).reverse().map(q => [q[0], q[1], q[2], 0, 0])).map(([x, z, yaw, act, t]) => ({ x, z, yaw, act, t })), N = P.length;
+  if (v.kind === 'truck') for (let k = 0, e; k < n; k = e) { // tipped while the truck still rolled: the driver stands over the hopper until the bed is empty. A strip of gravel laid along a road stays a strip
+    for (e = k + 1; e < n && !P[e].act === !P[k].act; e++); const run = P.slice(k, e), at = P[k].act && !run.some(q => q.t) && run.reverse().find(q => binAt(q.x - Math.cos(q.yaw) * (v.hl + 0.5), q.z - Math.sin(q.yaw) * (v.hl + 0.5))); if (at) at.t = 0.5;
+  }
   for (let k = 0, dir = 1; k < N; k++) { const q = P[k], r = P[(k + 1) % N], dx = r.x - q.x, dz = r.z - q.z, d = Math.hypot(dx, dz); if (d > 0.01) dir = dx * Math.cos(q.yaw) + dz * Math.sin(q.yaw) < 0 ? -1 : 1; q.dir = dir; q.len = Math.max(0.01, d, Math.abs(angTo(q.yaw, r.yaw)) * v.spd / v.turn); q.far = d / q.len; }
   for (let k = 2 * N - 1; k >= 0; k--) { const q = P[k % N], r = P[(k + 1) % N]; q.left = q.len + (r.dir !== q.dir || r.t || (k + 1) % N === 0 ? 0 : r.left || 0); } // left: how far to the next stop, to slow down for it
-  v.crew = { way, P, k: fresh ? 0 : n - 1, e: 0, done: !fresh, held: 0, quiet: 0, last: v.load.v, most: 0, idle: 0, stuck: 0 }; v.hand = Object.assign(newPlayer(99), { veh: v }); v.on = 1e-3; v.busy = 1; v.off = 0; v.say = 'starting'; v.go = v.sw = 0;
+  v.crew = { way, P, k: fresh ? 0 : n - 1, e: 0, done: !fresh, held: 0, quiet: 0, out: P.slice(0, n - 1).reduce((s, q) => s + q.len, 0), last: v.load.v, most: 0, idle: 0, stuck: 0 }; v.hand = Object.assign(newPlayer(99), { veh: v }); v.on = 1e-3; v.busy = 1; v.off = 0; v.say = 'starting'; v.go = v.sw = 0;
   if (fresh) { [v.x, v.z, v.yaw] = a; v.y = pose(v.x, v.z, v.yaw, v.hl, v.hw).y; }
 }
 function recallCrew(list) { // the drivers of a claim that is opened again start from the beginning of their trips
@@ -1030,14 +1038,42 @@ function recallCrew(list) { // the drivers of a claim that is opened again start
 function quit(v, why) { v.off = v.hand && why ? S.time : 0; v.on = 0; v.crew = v.hand = null; v.say = ''; if (why) toast(why, 5000, 1); }
 function railTo(v, step) { const C = v.crew; if (C.ext >= 0) { const q = C.P[C.k], e = Math.max(0, C.ext + Math.sign(v.go) * step); return { ext: e, e: 0, x: q.x + Math.cos(q.yaw) * e, z: q.z + Math.sin(q.yaw) * e, yaw: q.yaw, far: 1 }; }
   const q = C.P[C.k], r = C.P[(C.k + 1) % C.P.length], e = Math.min(q.len, C.e + (Math.sign(v.go) === q.dir ? step : 0)), t = e / q.len; return { e, x: lerp(q.x, r.x, t), z: lerp(q.z, r.z, t), yaw: q.yaw + angTo(q.yaw, r.yaw) * t, far: q.far }; }
+const DEEP = v => 2.6 * v.s / 0.85; // how far under its tracks a hired digger works: the mini 2.6 m, the Excavator 3.1 and the Mining Shovel, which gets down to bedrock, 4
+const LEAST = v => Math.min(0.03 * v.cap, 0.2 * YDV); // less than this in one try, and a hired digger looks for another spot
 // The next spot for a hired digger: the highest ground close to where it was shown to dig, so the cut goes down level.
 function spotFor(v) {
-  const C = v.crew, drag = v.kind === 'drag', reach = drag ? DRAG.far : 0.93 * (v.L1 + v.L2); let b = null; C.wet = 0; // a dragline drops its bucket there and pulls it in, so it wants a few metres to pull through, and digs as deep as the ground goes, under water too
-  for (const s of C.way) if (s[3] === 1) for (let ix = Math.ceil((s[0] - 1.25) / CS); ix <= (s[0] + 1.25) / CS; ix++) for (let iz = Math.ceil((s[1] - 1.25) / CS); iz <= (s[1] + 1.25) / CS; iz++) {
+  const C = v.crew, drag = v.kind === 'drag', reach = drag ? DRAG.far : 0.93 * (v.L1 + v.L2); let b = null; C.wet = C.tough = 0; // a dragline drops its bucket there and pulls it in, so it wants a few metres to pull through, and digs as deep as the ground goes, under water too
+  const w = drag ? 1.25 : Math.max(0.5, 1.75 - v.br); // a wide bucket needs fewer places for a hole of the same width
+  for (const s of C.way) if (s[3] === 1) for (let ix = Math.ceil((s[0] - w) / CS); ix <= (s[0] + w) / CS; ix++) for (let iz = Math.ceil((s[1] - w) / CS); iz <= (s[1] + w) / CS; iz++) {
     if (ix + iz & 1 || ix < 1 || iz < 1 || ix >= NX || iz >= NZ) continue; const i = vi(ix, iz), d = Math.hypot(ix * CS - v.x, iz * CS - v.z);
-    if (!own[i] || pub[i] || C.bad.has(i) || d < (drag ? DRAG.near + 3 : v.hl + 0.8) || d > reach || !drag && (v.y - hgt[i] > 2.6 || wat[i] > FLOOD && ++C.wet) || v.gk && hgt[i] < v.gy + 0.05) continue; if (!b || hgt[i] > b.y) b = { i, x: ix * CS, z: iz * CS, y: hgt[i] };
+    if (!own[i] || pub[i] || C.bad.has(i) || d < (drag ? DRAG.near + 3 : v.hl + 0.8) || d > reach || !drag && (v.y - hgt[i] > DEEP(v) || wat[i] > FLOOD && ++C.wet) || v.gk && hgt[i] < v.gy + 0.05) continue;
+    const ty = drag || fill[i] > 0.02 ? 0 : typeAt(i, depthOf(i) + 1e-3); if (1.4 * v.force / TOUGH[ty] < LEAST(v)) { C.tough = ty; continue; } // too hard for this bucket: it does not try every piece of a reef in turn
+    if (!b || hgt[i] > b.y) b = { i, x: ix * CS, z: iz * CS, y: hgt[i] };
   }
   return b;
+}
+// Dirt that pays less than the wages it costs does not go on a truck: the driver throws it aside, on the lowest spot the arm reaches that is clear of the cut, the machines, their ways, the hopper and a county job.
+const BARREN = 3; // dollars a yard
+const poor = L => L.g / L.v * YDV * saleMult() < BARREN * (HOP.v > 20 * YDV && S.up.sluice && S.up.sluice < 3 && !S.up.crush ? 1 + L.r / L.v * (FEED[S.up.sluice] / ROCK_FEED - 1) : 1); // rock takes the rolls longer than dirt does. While the plant is behind, it has to pay for that time as well
+function castFor(v) {
+  const cut = v.crew.way.filter(q => q[3] === 1), J = S.job; let b = null;
+  if (J && cut.some(q => q[0] > J.x0 - 1 && q[0] < J.x1 + 1 && q[1] > J.z0 - 1 && q[1] < J.z1 + 1)) return null;
+  for (const f of [0.8, 0.9, 0.65]) for (let a = 0; a < 6.28 && (a || !b); a += 0.2) {
+    const r = f * (v.L1 + v.L2), x = v.x + r * Math.cos(a), z = v.z + r * Math.sin(a); if (x < 1 || z < 1 || x > LX - 1 || z > LZ - 1) continue; const i = nearI(x, z), h = hgt[i] - v.y, near = (px, pz, m) => Math.hypot(px - x, pz - z) < m;
+    if (!own[i] || pub[i] || h > 1.2 || wat[i] > FLOOD || inHop(x, z, HOP_R + 2) || J && x > J.x0 - 2 && x < J.x1 + 2 && z > J.z0 - 2 && z < J.z1 + 2 || cut.some(q => near(q[0], q[1], 4 * v.s)) || VEHS.some(q => q !== v && (near(q.x, q.z, q.hl + 1.2) || q.crew && !DIGS[q.kind] && q.crew.way.some(p => near(p[0], p[1], 2.4)))) || PUMPS.some(p => p.on && near(p.x, p.z, 1.5)) || BELTS.some(p => p.on && near(p.x, p.z, 2))) continue;
+    const w = h + (gsurf[i] > 1.5 ? 1 : 0) - 0.3 * Math.min(...cut.map(q => Math.hypot(q[0] - x, q[1] - z))); if (!b || w < b.w) b = { x, z, w }; // low, and well away from the cut. Gold specks stay in sight
+  }
+  return b;
+}
+// A cut that floods: the driver sets down a pump that stands idle, or one that a driver left at an old cut, at the edge of this one, with the hose to the lowest ground and clear of the machines and their ways. True while a pump stands there.
+function drain(v) {
+  const cut = v.crew.way.filter(q => q[3] === 1), x0 = cut.reduce((s, q) => s + q[0], 0) / cut.length, z0 = cut.reduce((s, q) => s + q[1], 0) / cut.length, at = p => Math.hypot(p.x - x0, p.z - z0) < 4.5; if (PUMPS.some(p => p.on && at(p))) return true;
+  const P = PUMPS.find(p => !p.on) || PUMPS.find(p => p.crew && !VEHS.some(q => q !== v && q.on > 0 && DIGS[q.kind] && q.crew && q.crew.way.some(w => w[3] === 1 && Math.hypot(w[0] - p.x, w[1] - p.z) < 4.5))); let b = null; if (!P) return false;
+  for (let a = 0; a < 6.28; a += 0.2) {
+    const st = pumpSite(x0 + 2.2 * Math.cos(a), z0 + 2.2 * Math.sin(a), a); if (!st.ok || inHop(st.O[0], st.O[1], HOP_R + 2) || VEHS.some(q => Math.hypot(q.x - st.x, q.z - st.z) < q.hw + 0.8)) continue;
+    const w = groundAt(st.O[0], st.O[1]) + (VEHS.some(q => Math.hypot(q.x - st.O[0], q.z - st.O[1]) < 5 || q.crew && q.crew.way.some(p => Math.hypot(p[0] - st.O[0], p[1] - st.O[1]) < 3)) ? 2 : 0); if (!b || w < b.w) b = { st, w };
+  }
+  if (b) { Object.assign(P, { on: true, x: b.st.x, z: b.st.z, yaw: b.st.yaw, crew: true }); sfx('clink'); tipOnce('drain', '<b>Your driver has set the pump down at the cut.</b> It throws the water out ten metres off, and the digging goes on.'); } return !!b;
 }
 function workDig(v) { // what a hired digger does this tick: fill the bucket, swing, empty it. still: the bucket of a dragline hangs over a point
   const C = v.crew, I = v.hand.inp, D = C.way.find(q => q[3] === 2), drag = v.kind === 'drag', still = (x, z) => Math.hypot(v.px - x, v.pz - z) < 0.8 && Math.hypot(v.vx, v.vz) < 1.2; I.dig = I.dump = I.w = I.s = 0; if (!S.sandbox) S.wages += WAGE / 60 * DT; C.tm += DT;
@@ -1045,26 +1081,34 @@ function workDig(v) { // what a hired digger does this tick: fill the bucket, sw
     if (v.held || v.load.v > 0.95 * v.cap || v.done && v.load.v > 0.6 * v.cap) { C.m = 'dump'; C.tm = 0; }
     else {
       if (C.at && !drag && Math.abs(angTo(v.cab, Math.atan2(C.at.z - v.z, C.at.x - v.x))) * v.d > 1) C.tm = 0; // a spot is timed from where the arm gets there
-      const none = C.at && v.load.v - C.had < 0.03 * v.cap; if (drag && v.down && !C.fell) C.tm = 0; C.fell = v.down; // a pull is timed from where the bucket lands
+      const none = C.at && v.load.v - C.had < (drag ? 0.03 * v.cap : LEAST(v)); if (drag && v.down && !C.fell) C.tm = 0; C.fell = v.down; // a pull is timed from where the bucket lands
       if (!C.at || (drag ? v.done || C.tm > 14 || v.down && none && C.tm > 3 : C.tm > (v.stop ? 0.9 : 1.4))) {
         if (none) for (let a = drag ? -4 : 0; a <= (drag ? 4 : 0); a++) for (let b = drag ? -4 : 0; b <= (drag ? 4 : 0); b++) C.bad.add(C.at.i + a * VZ + b);
-        C.at = spotFor(v); C.tm = 0; C.had = v.load.v; if (C.at && drag) { I.C = { x: C.at.x, z: C.at.z }; return; } // the button is let go, and the bucket comes up
+        C.at = spotFor(v); C.tm = 0; C.had = v.load.v; if (C.wet > 6) drain(v); if (C.at) C.sump = 0; if (C.at && drag) { I.C = { x: C.at.x, z: C.at.z }; return; } // the button is let go, and the bucket comes up
       }
       if (C.at) { I.C = { x: C.at.x, z: C.at.z }; I.dig = !drag || v.down || still(C.at.x, C.at.z) ? 1 : 0; v.say = 'digging'; return; }
-      if (v.load.v < 0.1 * v.cap) { quit(v, '<b>The driver of the ' + v.name + ' has stopped:</b> ' + (C.wet > 20 ? 'the cut is under water. Let the water out, or show it a dry place.' : 'that is all the arm can get there. Move the machine and show it a new cut.')); return; }
+      if (v.load.v < 0.1 * v.cap && C.wet > 6 && drain(v) && (C.sump = (C.sump || 0) + DT) < 40) { v.say = 'drying the cut'; return; }
+      if (v.load.v < 0.1 * v.cap) { quit(v, '<b>The driver of the ' + v.name + ' has stopped:</b> ' + (C.wet > 20 ? 'the cut is under water. ' + (S.up.pump ? 'Set a pump down at its edge with P, or show it a dry place.' : 'With a Trash Pump on the claim the driver keeps the cut dry. Or show it a dry place.') : C.tough ? 'what is left there is ' + T_NAME[C.tough] + ', too hard for its bucket. Move the machine and show it a new cut.' : 'that is all the arm can get there. Move the machine and show it a new cut.')); return; }
       C.m = 'dump'; C.tm = 0;
     }
   }
-  const t = D[4] ? VEHS.find(q => q.kind === 'truck' && !q.moved && (Math.hypot(q.x - D[0], q.z - D[1]) < 3 || !drag && Math.hypot(q.x - v.x, q.z - v.z) < BESIDE) && q.load.v < q.cap - BV) : null, hop = inHop(D[0], D[1]), ca = t && Math.cos(t.yaw), sa = t && Math.sin(t.yaw), a = t && clamp((v.x - t.x) * ca + (v.z - t.z) * sa, -0.65 * t.hl, 0.05 * t.hl), x = t ? t.x + a * ca : D[0], z = t ? t.z + a * sa : D[1]; I.C = { x, z }; // a: the part of the bed nearest to the digger
-  if (D[4] && !t) { v.say = 'waiting for a truck'; C.tm = 0; return; }
-  if (t && !C.over) { // did the last bucket land in the truck?
-    if (C.tk === t && t.load.v >= C.t0) C.miss = t.load.v - C.t0 < 0.3 * C.b0 ? (C.miss || 0) + 1 : 0; C.over = 1; C.tk = t; C.t0 = t.load.v; C.b0 = v.load.v;
+  const hop = inHop(D[0], D[1]);
+  if (!C.over && !C.cast && !C.judged) { C.judged = 1; C.cast = !drag && !v.held && (D[4] || hop) && v.load.v > 0 && poor(v.load) ? castFor(v) : null; const low = !v.held && poor(v.load); if (low) C.rock = v.load.g / v.load.v * YDV * saleMult() >= BARREN; C.waste = low && !drag ? (C.waste || 0) + 1 : 0; if (!low) C.paid = 1;
+    if (C.waste > 6 && (C.paid || !C.cast) && (D[4] || hop)) { quit(v, '<b>The driver of the ' + v.name + ' has stopped:</b> ' + (C.rock ? 'only rock that pays little is left in this cut, and the plant is behind. A Jaw Crusher washes rock as fast as dirt.' : 'only barren dirt is left in this cut.') + ' Q samples the ground for the next one.'); return; } if (C.cast && !C.rock) tipOnce('cast', '<b>Your driver throws barren dirt aside.</b> It costs more to haul and wash than it pays. The truck gets the pay under it.'); }
+  if (C.cast) {
+    I.C = { x: C.cast.x, z: C.cast.z }; v.say = C.rock ? 'throwing poor rock aside' : 'throwing barren dirt aside'; if (Math.abs(angTo(v.cab, Math.atan2(C.cast.z - v.z, C.cast.x - v.x))) < 0.15) I.dump = 1; if (v.load.v > 1e-3 && C.tm < 12) return;
+  }
+  const t = D[4] ? VEHS.find(q => q.kind === 'truck' && !q.moved && (Math.hypot(q.x - D[0], q.z - D[1]) < 3 || !drag && Math.hypot(q.x - v.x, q.z - v.z) < BESIDE) && q.load.v < q.cap - BV) : null, ca = t && Math.cos(t.yaw), sa = t && Math.sin(t.yaw), a = t && clamp((v.x - t.x) * ca + (v.z - t.z) * sa, -0.65 * t.hl, 0.05 * t.hl), x = t ? t.x + a * ca : D[0], z = t ? t.z + a * sa : D[1]; I.C = { x, z }; // a: the part of the bed nearest to the digger
+  if (D[4] && !t && !C.cast) { v.say = 'waiting for a truck'; C.tm = 0; return; }
+  if (t && !C.over && !C.cast) { // did the last bucket land in the truck?
+    if (C.tk) C.miss = C.top - C.t0 < 0.3 * Math.min(C.b0, C.tk.cap - C.t0) ? (C.miss || 0) + 1 : 0; C.over = 1; C.tk = t; C.t0 = C.top = t.load.v; C.b0 = v.load.v; // top: the most the truck held while the bucket poured. It may have driven off since
     if (C.miss > 1) { quit(v, '<b>The driver of the ' + v.name + ' has stopped:</b> the bucket does not reach the bed of the truck, and the dirt falls beside it. Bring the two closer together and show the job again.'); return; }
   }
-  if (hop && HOP.v + v.load.v > HOP_FULL * YDV) { v.say = 'waiting for the hopper'; C.tm = 0; return; }
-  if (v.load.v < 1e-3 && !v.held) {
-    C.m = 'dig'; C.at = null; C.tm = 0; C.over = 0; if (hop || D[4]) return; let h = 0, n = 0; for (const s of C.way) if (s[3] === 1) for (let a = -1; a <= 1; a += 0.5) for (let b = -1; b <= 1; b += 0.5) { h += groundAt(s[0] + a, s[1] + b); n++; } // the heap may run back into the cut as fast as it is dug
-    h /= n; C.idle = C.low !== undefined && h > C.low - 0.01 ? C.idle + 1 : 0; C.low = Math.min(h, C.low === undefined ? h : C.low); if (C.idle > 2) quit(v, '<b>The driver of the ' + v.name + ' has stopped:</b> the heap runs back into the cut as fast as it comes out. Show it a place farther off, or a truck.'); return;
+  if (t && C.over) C.top = Math.max(C.top, t.load.v);
+  if (hop && !C.cast && HOP.v + v.load.v > HOP_FULL * YDV) { v.say = 'waiting for the hopper'; C.tm = 0; return; }
+  if (v.load.v < 1e-3 && !v.held || C.cast) {
+    const waste = C.cast; C.m = 'dig'; C.at = C.cast = null; C.tm = 0; C.over = C.judged = 0; if (!waste && (hop || D[4])) return; let h = 0, n = 0; for (const s of C.way) if (s[3] === 1) for (let a = -1; a <= 1; a += 0.5) for (let b = -1; b <= 1; b += 0.5) { h += groundAt(s[0] + a, s[1] + b); n++; } // the heap may run back into the cut as fast as it is dug
+    h /= n; C.idle = C.low !== undefined && h > C.low - 0.01 ? C.idle + 1 : 0; C.low = Math.min(h, C.low === undefined ? h : C.low); if (C.idle > (waste ? 6 : 2)) quit(v, '<b>The driver of the ' + v.name + ' has stopped:</b> ' + (waste ? 'there is more barren ground over this pay than the arm can throw clear, and it slides back in. Strip it off first with a dozer, a scraper or a dragline.' : 'the heap runs back into the cut as fast as it comes out. Show it a place farther off, or a truck.')); return;
   }
   v.say = 'dumping'; if (C.tm > (drag ? 20 : 12)) { quit(v, '<b>The driver of the ' + v.name + ' has stopped:</b> the heap stands as high as the bucket goes. Show it another place.'); return; }
   if (drag ? still(x, z) : Math.abs(angTo(v.cab, Math.atan2(z - v.z, x - v.x))) < 0.15) I.dump = 1;
@@ -1074,7 +1118,7 @@ function watchDig(v) { // the driver learns where the bucket bites and where it 
   if (Math.hypot(v.x - W[0][0], v.z - W[0][1]) > 0.5) { C.way = [[v.x, v.z, v.yaw, 0, 0]]; return; }
   if (v.down && !C.fell) C.drop = p; C.fell = v.down; const at = drag ? C.drop : p; // of a pull with a dragline, the place where the bucket landed counts
   const under = q => q.kind === 'truck' && Math.abs((at[0] - q.x) * Math.cos(q.yaw) + (at[2] - q.z) * Math.sin(q.yaw)) < q.hl + 0.3 && Math.abs((at[2] - q.z) * Math.cos(q.yaw) - (at[0] - q.x) * Math.sin(q.yaw)) < q.hw + 0.3; // the button goes down while the bucket still swings off the truck: that is no place to dig, and nor is what the bucket brushes on its way to where the miner points
-  if (inp.dig && at && L > was + 1e-6 && !VEHS.some(under) && (drag || !inp.C || Math.hypot(at[0] - inp.C.x, at[2] - inp.C.z) < 1.2) && W.length < 60) { const a = drag || !inp.C ? at : [inp.C.x, 0, inp.C.z]; if (!W.some(q => q[3] === 1 && Math.hypot(q[0] - a[0], q[1] - a[2]) < 0.6)) W.push([a[0], a[2], 0, 1, 0]); } // where the miner points, which the bucket may reach a metre short of
+  if (inp.dig && at && L > was + 1e-6 && !VEHS.some(under) && (drag || !inp.C || (C.near = Math.hypot(at[0] - inp.C.x, at[2] - inp.C.z) < 1.2) || Math.abs(v.wcab || 0) < 0.3 && Math.abs(v.wd || 0) < 0.5) && W.length < 60) { const a = drag || !inp.C || !C.near ? at : [inp.C.x, 0, inp.C.z]; if (!W.some(q => q[3] === 1 && Math.hypot(q[0] - a[0], q[1] - a[2]) < 0.6)) W.push([a[0], a[2], 0, 1, 0]); } // where the miner points, which the bucket may reach a metre short of. Pointed past the reach of the arm or too close to the tracks, it counts where the bucket bites once it hangs still
   if (inp.dump && L < was - 1e-6) { const b = VEHS.find(q => q.kind === 'truck' && Math.hypot(q.x - p[0], q.z - p[2]) < 4.5); if (b || !W.some(q => q[3] === 2 && q[4])) C.way = W.filter(q => q[3] !== 2).concat([b ? [b.x, b.z, 0, 2, 1] : [p[0], p[2], 0, 2, 0]]); } // a bucket emptied at a truck is meant for the truck, also when some of it falls beside, and what spills elsewhere after that does not count
 }
 function watch(v) { // the driver learns: a stop each quarter of a metre, at each turn, and wherever a button is pressed or let go
@@ -1109,7 +1153,7 @@ function work(v) { // what the driver does this tick
     } }
   if (!C.done) {
     if (C.k === 0) { C.fed = false;
-      if (v.kind === 'truck') { C.quiet = Math.abs(v.load.v - C.last) > 1e-6 ? 0 : C.quiet + DT; C.last = v.load.v; if (v.load.v < 0.97 * v.cap && !(v.load.v > 0.3 * v.cap && C.quiet > 6)) { v.say = 'waiting for a load'; v.go = 0; return; } C.quiet = 0; }
+      if (v.kind === 'truck') { C.quiet = Math.abs(v.load.v - C.last) > 1e-6 || VEHS.some(q => q.crew && q.crew.cast && q.crew.waste < 4 && Math.hypot(q.x - v.x, q.z - v.z) < BESIDE) ? 0 : C.quiet + DT; C.last = v.load.v; if (v.load.v < 0.97 * v.cap && !(v.load.v > 0.3 * v.cap && C.quiet > 6) && !(v.load.v > 0.1 * v.cap && S.up.sluice && S.t < 8 + 1.4 * C.out / v.spd + (HOP.v + v.load.v) / YDV / FEED[S.up.sluice])) { v.say = 'waiting for a load'; v.go = 0; return; } C.quiet = 0; } // near freeze-up it leaves with what it has, in time to wash it
       else { if (v.kind === 'dozer') { const h = C.P.map(p => hgt[nearI(p.x + Math.cos(p.yaw) * v.hl, p.z + Math.sin(p.yaw) * v.hl)]); C.most = C.was ? h.reduce((s, y, k) => s + Math.abs(y - C.was[k]), 0) / N * 20 * YDV : 1; C.was = h; } // a dozer is done when its pushes change the ground no more: under 2 cm of it
         C.idle = C.most < (v.kind === 'scraper' ? 0.2 * v.cap : 0.4 * YDV) ? C.idle + 1 : 0; C.most = 0; if (C.idle > 2) { quit(v, '<b>The driver of the ' + v.name + ' has stopped:</b> ' + (v.kind === 'scraper' ? 'that cut is as deep as the trip lets it go. Show a longer one, or one beside it.' : 'there is nothing left there to move.')); return; } }
       v.say = 'on the way';
@@ -1586,7 +1630,7 @@ function tickPlant() {
     // The sluice keeps REC.sluice of the gold, and it goes straight in the poke. The gold it misses is gone with the silt, and the gravel drops off the tail.
     const won = dg * REC.sluice; S.gold += won; S.stats.career += won; washAcc += won;
     if (washAcc > 5 && S.time - washAt > 1.2) { washAt = S.time; floater(st.B[0], st.B[1] + 1.4, st.B[2], '+$' + (washAcc * saleMult()).toFixed(0)); sfx('gold', washAcc, 200); washAcc = 0; }
-    G.creek += dg * (1 - REC.sluice); G.creekV += dv * (1 - TAIL_KEEP); tailAcc += dv * TAIL_KEEP; assay(won, dv); washing = rate;
+    G.creek += dg * (1 - REC.sluice); G.creekV += dv * (1 - TAIL_KEEP); tailAcc += dv * TAIL_KEEP; assay(won, dv); washing = rate; if (rate < 0.5 * FEED[S.up.sluice] && HOP.v > 4 * YDV) S.held.rock = (S.held.rock || 0) + DT;
     if (tailAcc >= BV) { for (let k = 0; k < 4; k++) deposit(...downstream(T[0], T[2]), tailAcc / 4, 0, 0, 1); tailAcc = 0; puff(T[0], T[1], T[2], 2, ROCKS[1], 0.6, 0.5, 9); }
     if (fr > 0.3 && HOP.v > 4 * YDV && !drum) { sfx('crunch', 0, 140); tipOnce('hoprock', 'Rock goes through the feed rolls a piece at a time, and everything behind it waits. A <b>Jaw Crusher</b> breaks it small first, and then it washes as fast as dirt.'); }
     else if (HOP.v > 25 * YDV && S.up.sluice < 2) tipOnce('hopfull', 'The hopper is backing up: a sluice box only washes so fast. A <b>Wash Plant</b> runs three times the water.');
@@ -1832,7 +1876,7 @@ const FIX = {
   p: { name: 'pump', has: () => S.up.pump, pick: () => { // a pump not yet set down, or else the nearest
       let n = PUMPS.findIndex(p => !p.on); if (n < 0) n = PUMPS.reduce((m, p, i) => Math.hypot(p.x - PL.x, p.z - PL.z) < Math.hypot(PUMPS[m].x - PL.x, PUMPS[m].z - PL.z) ? i : m, 0);
       return { k: 'p', n, yaw: PUMPS[n].on ? PUMPS[n].yaw : Math.PI }; },
-    site: pumpSite, set: (st, n) => { if (PUMPS[n]) Object.assign(PUMPS[n], { on: true, x: st.x, z: st.z, yaw: st.yaw }); }, draw: (st, tint) => drawPump(st, tint), coach: '<b>Setting the pump.</b> Point at the water it is to draw', yes: 'The hose throws the water out ten metres off: point it at lower ground.' },
+    site: pumpSite, set: (st, n) => { if (PUMPS[n]) Object.assign(PUMPS[n], { on: true, x: st.x, z: st.z, yaw: st.yaw, crew: false }); }, draw: (st, tint) => drawPump(st, tint), coach: '<b>Setting the pump.</b> Point at the water it is to draw', yes: 'The hose throws the water out ten metres off: point it at lower ground.' },
   v: { name: 'belt', has: () => S.up.belt, pick: () => { // a belt not yet set down, or else the one whose tail is nearest
       let n = BELTS.findIndex(b => !b.on); if (n < 0) n = BELTS.reduce((m, b, i) => Math.hypot(b.x - PL.x, b.z - PL.z) < Math.hypot(BELTS[m].x - PL.x, BELTS[m].z - PL.z) ? i : m, 0);
       return { k: 'v', n, yaw: BELTS[n].on ? BELTS[n].yaw : Math.PI }; },
@@ -1859,8 +1903,8 @@ const KIND = {
 };
 const MACH = [
   { id: 'mini', kind: 'ex', tier: 0, n: 'Mini Excavator', c: 1800, d: 'Tracks, a short boom and a 6-yard bucket that follows your mouse. A small blade ahead of the tracks (hold F) pushes about 3 yards at a time, up to the hopper or back into a hole.' },
-  { id: 'ex', kind: 'ex', tier: 1, n: 'Excavator', c: 8000, d: 'A full-size frame: longer reach, a 12-yard bucket and nearly twice the force of the mini.' },
-  { id: 'shovel', kind: 'ex', tier: 2, n: 'Mining Shovel', c: 18000, d: 'The biggest frame there is, with a 22-yard bucket. Moves mountains.' },
+  { id: 'ex', kind: 'ex', tier: 1, n: 'Excavator', c: 8000, d: 'A full-size frame: longer reach, a 12-yard bucket and nearly twice the force of the mini. Its driver digs 3 metres down, the mini\'s 2.6.' },
+  { id: 'shovel', kind: 'ex', tier: 2, n: 'Mining Shovel', c: 18000, d: 'The biggest frame there is, with a 22-yard bucket. Its driver digs 4 metres down, to the bedrock, where the best pay lies.' },
   { id: 'drag', kind: 'drag', tier: 0, n: 'Dragline', c: 8800, d: 'A 28-yard bucket on cables under a long boom, for deep barren ground over good pay. Hold left click: the bucket drops up to 14 metres out and is pulled in, filling on the way. Swing and right click to cast the dirt aside, clear of the pit, with no truck. It digs as deep as you like, and comes up full from under water. It crawls, and it wants a level stand.' },
   { id: 'dozer', kind: 'dozer', tier: 0, n: 'Dozer', c: 3400, d: 'The blade cuts what stands above the tracks and pushes it ahead, about 10 yards at a time. It shoves pay into the hopper and tailings out from under the sluice, smooths rough ground, and throws up a dam or a road. It can hold a level or an even ramp. Best on short pushes and down a slot.' },
   { id: 'dozer2', kind: 'dozer', tier: 1, n: 'Big Dozer', c: 9500, d: 'A wider blade that pushes about 16 yards, and nearly twice the push.' },
@@ -1913,7 +1957,7 @@ const CAT = [
     { n: 'Jaw Crusher', c: 1500, d: 'Breaks rock small above the rolls. Hardpan and bedrock wash as fast as dirt.' }] },
   { k: 'pump', name: 'Pumping', many: PUMPS, tiers: [
     { n: 'None', d: 'A hole dug below the creek fills with ground water and stays full, unless a ditch lets it out to lower ground.' },
-    { n: 'Trash Pump', c: 1200, d: 'P sets one down at the edge of the water, or picks up the nearest. It draws a hole dry faster than the ground can fill it, and throws the water out of a hose ten metres long. Point the hose at lower ground, or at a sluice that wants water. Buy as many as you like: two drain a pit twice as fast.' }] },
+    { n: 'Trash Pump', c: 1200, d: 'P sets one down at the edge of the water, or picks up the nearest. It draws a hole dry faster than the ground can fill it, and throws the water out of a hose ten metres long. Point the hose at lower ground, or at a sluice that wants water. A hired digger sets an idle one down at a cut that floods. Buy as many as you like: two drain a pit twice as fast.' }] },
   { k: 'belt', name: 'Conveyors', many: BELTS, tiers: [
     { n: 'None', d: 'Every yard that reaches the plant is driven or carried there.' },
     { n: 'Conveyor Belt', c: 1500, d: 'Twelve metres of belt with a bin at its tail. V sets it down. Whatever is tipped, pushed or washed into the bin rides up the belt, 120 yards a minute, and drops off the far end: into the hopper, a truck bed or the bin of the next belt. It needs no driver, and it climbs 1 in 3. Buy as many as you like: set the bin of one under the head of another and the line is twice as long.' }] },
@@ -2035,7 +2079,7 @@ const b64of = a => { const u = new Uint8Array(a.buffer), o = []; for (let i = 0;
 function pack() {
   const dug = new Uint16Array(NV), fr = new Uint16Array(NV), gr = new Uint16Array(NV), ly = Uint16Array.from(LY, (h, k) => Math.min(65535, h * (k % 4 === 1 ? 100 : 1000))); // millimetres and cents, rounded down so the layers never hold more than the column
   for (let i = 0; i < NV; i++) { dug[i] = Math.min(65535, Math.round((orig[i] - base[i]) * 1000)); fr[i] = Math.min(65535, Math.round(frock[i] * 1000)); gr[i] = Math.min(65535, Math.round(fgrav[i] * 1000)); }
-  return { seed: S.seed, season: S.season, cash: S.cash, loan: S.loan, sandbox: S.sandbox, up: S.up, fleet: S.fleet, spent: S.spent, land: S.land, offers: S.offers, flags: S.flags, built: S.built, deed: S.deed, stats: S.stats, tips: S.tips, step: S.step, dug: b64of(dug), fill: b64of(fill), frock: b64of(fr), fgold: b64of(fgold), wat: b64of(wat), trod: b64of(trod), gr: b64of(gr), ly: b64of(ly), sl: [SL.on, SL.x, SL.z, SL.yaw], pumps: PUMPS.map(p => [p.on, p.x, p.z, p.yaw]), belts: BELTS.map(b => [b.on, b.x, b.z, b.yaw]), pl: [PL.x, PL.z], st: STONES.map(packStone), job: S.job, jobN: S.jobN, ducks: S.ducks, crew: VEHS.filter(v => v.hand).map(v => [v.mid, v.crew.way.map(q => q.map(n => +n.toFixed(3)))]) };
+  return { seed: S.seed, season: S.season, cash: S.cash, loan: S.loan, sandbox: S.sandbox, up: S.up, fleet: S.fleet, spent: S.spent, land: S.land, offers: S.offers, flags: S.flags, built: S.built, held: S.held, deed: S.deed, stats: S.stats, tips: S.tips, step: S.step, dug: b64of(dug), fill: b64of(fill), frock: b64of(fr), fgold: b64of(fgold), wat: b64of(wat), trod: b64of(trod), gr: b64of(gr), ly: b64of(ly), sl: [SL.on, SL.x, SL.z, SL.yaw], pumps: PUMPS.map(p => [p.on, p.x, p.z, p.yaw]), belts: BELTS.map(b => [b.on, b.x, b.z, b.yaw]), pl: [PL.x, PL.z], st: STONES.map(packStone), job: S.job, jobN: S.jobN, ducks: S.ducks, crew: VEHS.filter(v => v.hand).map(v => [v.mid, v.crew.way.map(q => q.map(n => +n.toFixed(3)))]) };
 }
 const packStone = q => [q.x, q.y, q.z, q.r, q.q.x, q.q.y, q.q.z, q.q.w].map(n => +n.toFixed(3)), fitStone = ([x, y, z, r, a, b, c, w]) => ({ x, y, z, r, q: { x: a, y: b, z: c, w } });
 function save(key = SAVE_KEY) { try { localStorage.setItem(key, JSON.stringify(pack())); } catch (e) { console.warn('save failed', e); } }
@@ -2043,7 +2087,7 @@ function unpack(d) {
   if (!d || !d.dug) return false;
   const dug = new Uint16Array(unb64(d.dug).buffer), fl = new Float32Array(unb64(d.fill).buffer), fr = new Uint16Array(unb64(d.frock).buffer), fg = new Float32Array(unb64(d.fgold).buffer);
   if (dug.length !== NV || fg.length !== NV) return false;
-  Object.assign(S, { seed: d.seed, season: d.season, cash: d.cash, loan: d.loan || 0, sandbox: !!d.sandbox, flags: d.flags || [], deed: !!d.deed, stats: Object.assign(S.stats, d.stats), tips: d.tips || {}, step: d.step | 0, land: d.land, offers: d.offers });
+  Object.assign(S, { seed: d.seed, season: d.season, cash: d.cash, loan: d.loan || 0, sandbox: !!d.sandbox, flags: d.flags || [], held: d.held || {}, deed: !!d.deed, stats: Object.assign(S.stats, d.stats), tips: d.tips || {}, step: d.step | 0, land: d.land, offers: d.offers });
   { // the gear. A save from before machines were bought one at a time holds a tier for each kind of machine, and no count of what was paid.
     const up = d.up || {}, fleet = d.fleet || [['mini', 'ex', 'shovel'][up.dig - 2], ['truck', 'truck2'][up.haul - 2], ['dozer', 'dozer2', 'dozer3'][up.dozer - 1]];
     S.fleet = fleet.filter(MACH_OF).slice(0, FLEET_MAX); for (const c of CAT) S.up[c.k] = clamp(up[c.k] | 0, 0, c.many ? MANY : c.tiers.length - 1);
@@ -2086,7 +2130,7 @@ function freshet(R = 9) {
   tailBuried = false; lookSite(); return sum;
 }
 function startSeason() {
-  G.sold += S.gold; S.gold = 0; S.tail = S.wash = S.pay = 0; S.t = SEASON_LEN; S.warned = S.storm = 0; S.wages = S.adv = 0; S.jobT = 30; if (S.job && S.job.pct < 0.15) S.job = null; // a job nobody has begun gives way to another
+  G.sold += S.gold; S.gold = 0; S.tail = S.wash = S.pay = 0; S.t = SEASON_LEN; S.warned = S.storm = 0; S.wages = S.adv = 0; S.held = {}; S.jobT = 30; if (S.job && S.job.pct < 0.15) S.job = null; // a job nobody has begun gives way to another
   S.price = Math.round(OZ * (0.9 + mulberry(S.seed + S.season * 977)() * 0.25) / 10) * 10;
   // Winter settles the claim: loose dirt packs down where it lies. Machines and the miners stay where they stood.
   while (balls.length) packBall(0);
@@ -2142,7 +2186,7 @@ let shopTab = 2; // the page the catalog lies open at: the machines, to begin wi
 function openShop(between) {
   if (!between) { if (S.mode !== 'play') return; S.mode = 'shop'; }
   let h = '<div class="row shophead"><div><h2>Supply Catalog</h2><p class="sub">' + (between ? 'Winter. ' + (S.deed || S.sandbox ? 'No lease to make' : 'Next lease: ' + money(leaseFor(S.season)) + ', due at the end of season ' + S.season) + '.' : 'Delivered to the claim the moment you pay.') + '</p></div><div class="purse"><button class="btn ghost" data-buy="borrow"' + (creditFor(S.season) - S.loan < 1 ? ' disabled' : '') + '>Borrow ' + money(Math.min(LOAN_STEP, creditFor(S.season) - S.loan) || LOAN_STEP) + '</button><div style="text-align:right"><span class="lbl" style="color:#6b5a3a">Cash</span><div class="big" style="font-size:30px">' + money(S.cash) + '</div></div></div>'
-    + (!S.fleet.length && !S.up.sluice ? '<p class="sub wide">For a first outfit take a <b>Mini Excavator</b>, a <b>Dump Truck</b> and a <b>' + CAT.find(c => c.k === 'sluice').tiers[1].n + '</b>, ' + money(MACH_OF('mini').c + MACH_OF('truck').c + stepCost(CAT.find(c => c.k === 'sluice'), 1)) + ' in all. The bank lends up to ' + money(creditFor(S.season)) + '.</p>' : washNote() && '<p class="sub wide">' + washNote() + '</p>')
+    + (!S.fleet.length && !S.up.sluice ? '<p class="sub wide">For a first outfit take a <b>Mini Excavator</b>, a <b>Dump Truck</b> and a <b>' + CAT.find(c => c.k === 'sluice').tiers[1].n + '</b>, ' + money(MACH_OF('mini').c + MACH_OF('truck').c + stepCost(CAT.find(c => c.k === 'sluice'), 1)) + ' in all. The bank lends up to ' + money(creditFor(S.season)) + '.</p>' : (washNote() || heldNote(between)) && '<p class="sub wide">' + (washNote() || heldNote(between)) + '</p>')
     + '<div class="tabs">' + [...SHOP.map(q => q[0]), 'Town'].map(q => '<button class="tab">' + q + '</button>').join('') + '<button class="btn" id="mA"' + (between && NET.role === 'guest' ? ' disabled>The host starts the season' : '>' + (between ? 'Start season ' + S.season : 'Back to work')) + '</button></div></div>';
   const tag = (t, on) => '<span class="tag' + (on ? ' on' : '') + '">' + t + '</span>', sell = (key, c, off) => '<button class="btn" data-buy="' + key + '"' + (off || S.cash < c ? ' disabled' : '') + '>' + money(c) + '</button>';
   const item = (pic, name, right, desc, cls = '') => '<div class="item' + cls + '">' + pic + '<div><div class="row"><b>' + name + '</b>' + right + '</div><div class="sub">' + desc + '</div></div></div>';
@@ -2313,13 +2357,13 @@ function tickStep() { // on to the next step when the last is done, or when the 
   while (S.step && done[S.step]) { if (++S.step > (S.sandbox ? 5 : 6)) { S.step = 0; if (!S.sandbox) toast('<b>What you owe is covered.</b> The gold you wash from here on is yours: more machines, more ground, or a start on paying off the bank.', 8000, 1); } sfx('nugget'); }
 }
 // Moving on: the first two seasons, when a yard pays less than the drivers cost or nobody digs. It points only at what a miner can see: the best sample still in the ground, or else specks nobody has sampled.
-const WORTH = 15, SET = 3.6, BESIDE = 5.6; // dollars a foot worth a move; how near a digger stands to its pay, and to its truck
+const WORTH = 15, SET = v => 4.2 * (v.s || 0.85), BESIDE = 5.6; // dollars a foot worth a move; how near a digger stands to its pay, and to its truck
 let next = null, nextT = -9, stay = 0; // stay: what the place still promises where a crew is at work
-// What a sample still promises: the dollars a crew can clear there, digging down band by band through its core. The hole gets wider as it gets deeper, no driver digs under water, and a move takes a while.
-const CREW = 0.4, MOVE = 75; // yards a second an excavator and a truck bring in, and the seconds it takes to set them up in a new place
+// What a sample still promises: the dollars a crew can clear there, digging down band by band through its core. The hole gets wider as it gets deeper, and one deeper than 2 m must not break into the creek (wall). No driver digs under water, and a move takes a while.
+const CREW = () => 0.4 * Math.min(3, (firstRig('ex') || { cap: 6 * YDV }).cap / 6 / YDV), MOVE = 75; // yards a second an excavator and a truck bring in, and the seconds it takes to set them up in a new place
 function promise(f, here) {
-  const i = nearI(f.x, f.z), down = Number.isFinite(f.y) ? f.y - base[i] : depthOf(i), dry = S.up.pump ? 5 : 2 * (base[i] + down - WT[(i / VZ) | 0] + FLOOD), a = Math.max(0, Math.round(down * 2)), c = Array.isArray(f.s) && f.s.length ? f.s : Array.isArray(f.c) && f.c.length ? f.c : Array(5).fill(f.v), most = CREW * (S.t - (here ? 0 : MOVE)); let b = 0;
-  for (let n = a + 1; n <= Math.min(5, dry); n++) { let yd = 0, g = 0; for (let k = a; k < n; k++) { const y = 2.5 * (2.6 + 0.3 * (n - k - 0.5)) ** 2; yd += y; g += y * c[k]; } b = Math.max(b, (g / 1.225 * REC.sluice * saleMult() - 3 * yd) * (yd > most ? 0.5 : 1)); } // 3: wages a yard. What freeze-up cuts short is half done, and waits for next season
+  const i = nearI(f.x, f.z), down = Number.isFinite(f.y) ? f.y - base[i] : depthOf(i), arm = Math.round(2 * DEEP(firstRig('ex') || { s: 0.85 })), wall = Math.max(4, (Math.abs(f.z - creekZ(f.x)) - 5) / 0.3), dry = S.up.pump ? arm : 2 * (base[i] + down - WT[(i / VZ) | 0] + FLOOD), a = Math.max(0, Math.round(down * 2)), c = Array.isArray(f.s) && f.s.length ? f.s : Array.isArray(f.c) && f.c.length ? f.c : Array(5).fill(f.v), most = CREW() * (S.t - (here ? 0 : MOVE)); let b = 0;
+  for (let n = a + 1; n <= Math.min(arm, dry, wall, c.length); n++) { let yd = 0, g = 0; for (let k = a; k < n; k++) { const y = 2.5 * (2.6 + 0.3 * (n - k - 0.5)) ** 2; yd += y; g += y * c[k]; } b = Math.max(b, (g / 1.225 * REC.sluice * saleMult() - 3 * yd) * (yd > most ? 0.5 : 1)); } // 3: wages a yard. What freeze-up cuts short is half done, and waits for next season
   return b;
 }
 const spare = () => S.cash + S.gold * saleMult() + creditFor(S.season) - S.loan - dues() - 1.4 * S.t; // what may go into a lot, with freeze-up still paid for and two drivers working until then
@@ -2328,34 +2372,53 @@ function nextPay() { // looked for once a second. best: the best sample so far, 
   const lot = (i, x, z) => own[i] ? null : S.offers.find(o => o === lotAt(x, z)), fee = o => o ? 5 + o.c / 50 : 0; // lot: null is your own, undefined is not for sale
   const wide = i => { let s = 0; for (let a = -4; a <= 4; a += 2) for (let c = -4; c <= 4; c += 2) s += gsurf[i + a * VZ + c] > 1.5 ? 1 : 0; return s; }; // how wide the specks spread, 0 to 25
   for (const f of S.flags) {
-    const i = nearI(f.x, f.z), d = Math.hypot(f.x - e.x, f.z - e.z), o = lot(i, f.x, f.z), here = d < SET || !!was && was.v > 0 && was.x === f.x && was.z === f.z, v = promise(f, here); if (d < 45 && depthOf(i) < 0.3) tries++; if (!v || o === undefined || !here && v < 400 || o && o.c > spare()) continue; if (crew && d < 6 && (d < 5 && depthOf(i) > 0.3 || e.crew && e.crew.way.some(q => q[3] === 1 && Math.hypot(q[0] - f.x, q[1] - f.z) < 3))) { stay = Math.max(stay, v); continue; } // less than $400 is not worth the move, and a sample beside the driver's cut is the same pit. here: the excavator stands at it, or is on its way
+    const i = nearI(f.x, f.z), d = Math.hypot(f.x - e.x, f.z - e.z), o = lot(i, f.x, f.z), here = d < SET(e) || !!was && was.v > 0 && was.x === f.x && was.z === f.z, v = promise(f, here); if (d < 45 && depthOf(i) < 0.3) tries++; if (!v || o === undefined || v < (!here ? 400 : depthOf(i) > 0.3 ? 0 : 250) || o && o.c > spare()) continue; if (crew && d < 6 && (d < 5 && depthOf(i) > 0.3 || e.crew && e.crew.way.some(q => q[3] === 1 && Math.hypot(q[0] - f.x, q[1] - f.z) < 3))) { stay = Math.max(stay, v); continue; } // less than $400 is not worth the move, nor $250 a fresh hole beside the machine, and a sample beside the driver's cut is the same pit. here: the excavator stands at it, or is on its way
     const w = v - 5 * far(f.x, f.z) - (o ? o.c : 0) + (here ? 400 : 0); if (w > b) { b = w; next = { x: f.x, z: f.z, v: f.v, pay: v, lot: o, here }; } } // a lot has to pay for itself
-  if (next && (b > 1000 || tries > 3 || next.here)) return next; const best = next; b = -1e9;
+  const rig = S.up.discover > 1 && DEEP(e) > 3 && S.up.pump; // fit for the bedrock: then the drill comes before the specks, and it looks a little longer for the best place
+  if (next && (b > (rig ? 2500 : 1000) || tries > (rig ? 5 : 3) || next.here)) return next; const best = next; b = -1e9;
+  if (rig) { // the pay on the bedrock shows nothing on top. It lies in patches some 7 m wide, so a hole every 6 m finds them
+    let m = 45; for (let ix = 12; ix < NX - 11; ix += 6) for (let iz = 12; iz < NZ - 11; iz += 6) {
+      const i = vi(ix, iz), x = ix * CS, z = iz * CS, w = far(x, z); if (w >= m || !own[i] || pub[i] || Math.abs(z - creekZ(x)) < 7 || wat[i] > 0.03 || depthOf(i) > 0.3 || crew && w < 6 || Math.hypot(SL.x - x, SL.z - z) < 8 || S.flags.some(f => Math.hypot(f.x - x, f.z - z) < 6) || STONES.some(q => q.r && Math.hypot(q.x - x, q.z - z) < q.r + 1)) continue; m = w; next = { x, z, v: 0, lot: null, best, drill: 1 };
+    }
+    if (next !== best) return next;
+  }
   for (let ix = 4; ix < NX - 3; ix += 4) for (let iz = 4; iz < NZ - 3; iz += 4) {
     const i = vi(ix, iz), x = ix * CS, z = iz * CS; if (gsurf[i] < 1.5 || fill[i] > 0.05 || depthOf(i) > 0.1 || wat[i] > 0.03 || S.flags.some(f => Math.hypot(f.x - x, f.z - z) < 2.5)) continue;
     if (crew && Math.hypot(x - e.x, z - e.z) < 6) continue; const s = wide(i); if (s < 7 || STONES.some(q => q.r && Math.hypot(q.x - x, q.z - z) < q.r + 1)) continue; // the tight ones by a boulder are a pocket: hand work
     const o = lot(i, x, z), w = s - far(x, z) - fee(o); if (o !== undefined && !(o && o.c > spare()) && w > b && !(best && w < -25)) { b = w; next = { x, z, v: 0, lot: o, best }; } }
   return next;
 }
+// Where the truck is to stand: beside the digger, on even ground, clear of the place that is to be dug, and as near to where the truck is now as that allows.
+function parkAt(e, t, P) {
+  let b = null; for (let a = 0; a < 6.28; a += 0.35) {
+    const x = e.x + 4.9 * Math.cos(a), z = e.z + 4.9 * Math.sin(a), i = nearI(clamp(x, 1, LX - 1), clamp(z, 1, LZ - 1)); if (x < 4 || z < 4 || x > LX - 4 || z > LZ - 4 || P && Math.hypot(x - P.x, z - P.z) < t.hl + 2 || wat[i] > 0.1 || Math.abs(hgt[i] - e.y) > 0.8 || tilt(pose(x, z, a + Math.PI / 2, t.hl, t.hw)) > 0.35 || STONES.some(q => q.r && Math.hypot(q.x - x, q.z - z) < q.r + t.hw + 0.4) || VEHS.some(q => q !== t && q !== e && Math.hypot(q.x - x, q.z - z) < q.hl + t.hw)) continue;
+    const w = Math.hypot(x - t.x, z - t.z); if (!b || w < b.w) b = { x, z, w };
+  }
+  return b ? [b.x, groundAt(b.x, b.z) + 0.6, b.z] : [e.x, e.y + 3.4, e.z];
+}
 function moveOn() { // say: the line for the coach; to: where the arrow points; show: a driver should be looking on
   const e = firstRig('ex'), t = firstRig('truck'), v = PL.veh; if (S.season > 2 || S.step && S.step < 6 || S.t < 40 || !e || !t || !S.up.sluice || S.mode !== 'play') return null;
-  const P = nextPay(), dig = VEHS.some(q => DIGS[q.kind] && q.on > 0), cost = S.wages / Math.max(1, S.tail), poor = S.tail > 10 && stay <= (P && P.pay || 150) && (S.pay * saleMult() < Math.max(3, cost) || P && P.v && P.pay > 200 + 1.5 * S.pay * saleMult() * CREW * S.t), set = P && P.v && Math.hypot(e.x - P.x, e.z - P.z) < SET, te = Math.hypot(t.x - e.x, t.z - e.z);
-  const K = k => '<kbd>' + k + '</kbd>', B = s => '<b>' + s + '</b> ', q = v || PL, over = (o, h) => !v && nearVeh() === o ? null : [o.x, o.y + h, o.z], spot = P && [P.x, groundAt(P.x, P.z) + 0.6, P.z], out = v ? K('E') + ' gets you out of this one. ' : '', go = o => out + 'The ' + (o === e ? 'excavator' : 'truck') + ' stands ' + wayTo(o.x - q.x, o.z - q.z) + '. Climb in with ' + K('E') + '.';
-  if (!set && dig && !poor) return v || !P || P.v || S.t < 70 ? null : { say: 'The crew works on by itself. Look for the next pay meanwhile: walk to the yellow specks, <b>' + wayTo(P.x - q.x, P.z - q.z) + '</b>' + (P.lot ? ', on lot ' + P.lot.n + ', which is for sale' : '') + ', and press ' + K('Q') + (P.best ? '. Your best sample so far is ' + flagTxt(P.best.v) + '.' : ' to see what lies under them.'), to: spot, idle: 1 };
+  const P = nextPay(), dig = VEHS.some(q => DIGS[q.kind] && q.on > 0), cost = S.wages / Math.max(1, S.tail), poor = S.tail > 10 && 1.5 * stay <= (P && P.pay || 150) && (S.pay * saleMult() < Math.max(3, cost) || VEHS.some(q => q.crew && q.crew.waste > 3) || P && P.v && P.pay > 200 + 1.5 * S.pay * saleMult() * CREW() * S.t), off = P && P.v ? Math.hypot(e.x - P.x, e.z - P.z) : 99, set = off < SET(e), te = Math.hypot(t.x - e.x, t.z - e.z), on = off < 99 && Math.abs((P.x - t.x) * Math.cos(t.yaw) + (P.z - t.z) * Math.sin(t.yaw)) < t.hl + 1 && Math.abs((P.z - t.z) * Math.cos(t.yaw) - (P.x - t.x) * Math.sin(t.yaw)) < t.hw + 1; // on: the truck stands over the sample
+  const K = k => '<kbd>' + k + '</kbd>', B = s => '<b>' + s + '</b> ', q = v || PL, over = (o, h) => !v && nearVeh() === o ? null : [o.x, o.y + h, o.z], spot = P && [P.x, groundAt(P.x, P.z) + 0.6, P.z], goal = P && P.drill ? 'the arrow' : 'the yellow specks', what = P && P.drill ? ' to drill down to the bedrock, where the best pay lies.' : ' to see what lies under them.', out = v ? K('E') + ' gets you out of this one. ' : '', go = o => out + 'The ' + (o === e ? 'excavator' : 'truck') + ' stands ' + wayTo(o.x - q.x, o.z - q.z) + '. Climb in with ' + K('E') + '.';
+  const alone = dig && !poor && !VEHS.some(q => q.kind === 'truck' && q.on > 0) && VEHS.some(q => q.on > 0 && DIGS[q.kind] && q.crew && q.crew.way.some(p => p[3] === 2 && p[4])); // a driver loads a truck that nobody drives
+  if (!alone) {
+  if (!set && dig && !poor) return v || !P || P.v || S.t < 70 ? null : { say: 'The crew works on by itself. Look for the next pay meanwhile: walk to ' + goal + ', <b>' + wayTo(P.x - q.x, P.z - q.z) + '</b>' + (P.lot ? ', on lot ' + P.lot.n + ', which is for sale' : '') + ', and press ' + K('Q') + (P.best ? '. Your best sample so far is ' + flagTxt(P.best.v) + '.' : what), to: spot, idle: 1 };
   const why = B(dig ? 'The pay runs out here: ' + perYd(S.pay) + '.' : 'Nobody digs now.') + (P && P.best ? 'Your best sample is ' + flagTxt(P.best.v) + '. Try one more. ' : '');
   if (!P) return { say: why + 'No more specks show here or on the lots for sale. A detector or a drill finds what lies deeper: ' + K('B') + '.', to: null };
-  if (!P.v) return { say: why + (v ? K('E') + ' gets you out. ' : '') + 'Walk to the yellow specks, <b>' + wayTo(P.x - q.x, P.z - q.z) + '</b>' + (P.lot ? ', on lot ' + P.lot.n + ', which is for sale at ' + money(P.lot.c) : '') + ', and press ' + K('Q') + ' to see what lies under them.', to: spot };
+  if (!P.v) return { say: why + (v ? K('E') + ' gets you out. ' : '') + 'Walk to ' + goal + ', <b>' + wayTo(P.x - q.x, P.z - q.z) + '</b>' + (P.lot ? ', on lot ' + P.lot.n + ', which is for sale at ' + money(P.lot.c) : '') + ', and press ' + K('Q') + what, to: spot };
   if (P.lot) return { say: B('Good ground on lot ' + P.lot.n + ': ' + flagTxt(P.v) + '.') + 'The catalog, ' + K('B') + ', sells the lot for ' + B(money(P.lot.c)) + (S.cash < P.lot.c ? 'The bank lends you the rest there.' : ''), to: spot };
   if (!set) return v === e ? { say: B('Drive the excavator to your sample') + '(' + flagTxt(P.v) + '), ' + wayTo(P.x - e.x, P.z - e.z) + '. Stop where the arm reaches it.', to: spot } : { say: B('Good ground: ' + flagTxt(P.v) + '.') + 'Dig there next. ' + go(e), to: over(e, 3.4) };
+  if (off < e.hl + 1.4 && !(e.on > 0)) return v === e ? { say: B('Back off a little.') + 'Your sample lies under the tracks, and the arm does not reach there.', to: spot } : { say: B('Back into the excavator.') + go(e), to: over(e, 3.4) };
   if (!(e.on > 0) || poor && e.on > 90 && depthOf(nearI(P.x, P.z)) < 0.3) { // set up beside good ground, and nobody digs it, or the driver digs past it
-    if (te > BESIDE && !(e.on > 0)) return v === t ? { say: '<b>Park the truck beside the excavator</b>, close enough for the arm, with its tail to the way out.', to: [e.x, e.y + 3.4, e.z] } : { say: B('Now bring the truck.') + go(t), to: over(t, 3.4) };
+    if ((te > BESIDE || on) && !(e.on > 0)) return v === t ? { say: '<b>Park the truck beside the excavator</b>, at the arrow: close enough for the arm, clear of your sample, with its tail to the way out.', to: parkAt(e, t, P) } : { say: B(on ? 'The truck stands on your sample.' : 'Now bring the truck.') + go(t), to: over(t, 3.4) };
     return v !== e ? { say: B(e.on > 0 ? 'The driver digs past your sample: ' + perYd(S.pay) + '. Dig right at the flag.' : 'Back into the excavator.') + go(e), to: over(e, 3.4) } : e.shown ? { say: B('Press H.') + 'The driver has seen it and digs on here.', to: null, show: 1 } : { say: B('Show the driver one bucket.') + 'Dig at your sample, and dump it in the truck with <b>right click</b>.', to: e.load.v > 0.8 * e.cap ? over(t, 4.3) : spot, show: 1 };
   }
   if (t.on > 0 && !(t.say === 'waiting for a load' && te > BESIDE + 2)) return null;
-  if (v !== t) return { say: B('The truck needs to learn the new way.') + go(t), to: over(t, 3.4) };
+  }
+  if (v !== t) return { say: B(alone ? 'The truck has no driver, so the digger waits.' : 'The truck needs to learn the new way.') + go(t), to: over(t, 3.4) };
   if (t.shown) return { say: B('Press H.') + 'The driver has seen the trip and makes it from here on.', to: null, show: 1 };
   const full = t.load.v > 0.3 * t.cap, seen = !!t.crew || te < BESIDE; // the trip is shown from the excavator on. A driver who looks on from halfway would wait for a load there
-  if (!full && te > BESIDE && !t.crew) return { say: '<b>Park the truck beside the excavator</b>, close enough for the arm, with its tail to the way out.', to: [e.x, e.y + 3.4, e.z] };
+  if (!full && te > BESIDE && !t.crew) return { say: '<b>Park the truck beside the excavator</b>, at the arrow: close enough for the arm, with its tail to the way out.', to: parkAt(e, t, P && off < SET(e) ? P : null) };
   if (!full && te < BESIDE && e.on > 0) return { say: B('Wait for the load.') + 'The driver of the excavator fills the truck.', to: null, show: 1 };
   return { say: B('Back up to the hopper') + 'and hold <b>left click</b> to tip. ' + (seen ? 'The driver learns the way.' : 'Then show the driver a whole trip from the excavator.'), to: [SL.x, groundAt(SL.x, SL.z) + 2.4, SL.z], show: seen ? 1 : 0 };
 }
@@ -2474,11 +2537,20 @@ function stepHud() { // the first season as a list, with what is done ticked off
   for (let k = 1; k < N; k++) h += '<div class="' + (k < S.step ? 'past' : k === S.step ? 'now' : '') + '">' + (k < S.step ? '✓ ' : k + ' ') + STEPS[k] + (k === 2 && S.step === 2 && t ? ' · ' + Math.floor(t.load.v / YDV) + ' of ' + STEP_YD + ' yd' : k === 6 && !S.sandbox ? ': ' + money(dues()) : '') + '</div>';
   if (P.innerHTML !== h) P.innerHTML = h;
 }
+// How long the hired diggers (d) and trucks (t) worked this season, how long they waited for each other (dw, tw) or for room in the hopper (hop), and the time in which anybody worked (w). In winter the catalog says what held the crew up.
+// The plant comes first: while it washes nearly all it can, one more truck or a bigger bucket only adds wages.
+function tally(v) { const h = S.held, k = DIGS[v.kind] ? 'd' : v.kind === 'truck' ? 't' : ''; if (!k) return; for (const q of [k, h.at === S.time ? '' : 'w', v.say === 'waiting for the hopper' ? 'hop' : v.say.startsWith('waiting') ? k + 'w' : '']) if (q) h[q] = (h[q] || 0) + DT; h.at = S.time; }
+function heldNote(between) {
+  const { d = 0, t = 0, dw = 0, tw = 0, hop = 0, w = 0, rock = 0 } = S.held, sl = CAT.find(c => c.k === 'sluice'), n = S.up.sluice, u = sl.tiers[n + 1], most = 60 * FEED[n], pace = 60 * S.tail / w, share = q => ' <b>' + Math.round(100 * q) + '%</b> of the time '; if (w < 90 || !n) return '';
+  if (rock > 0.2 * w && !S.up.crush && n < 3) return (between ? 'Last season rock held up' : 'Rock holds up') + ' the feed rolls of your ' + sl.tiers[n].n + share(Math.min(1, rock / w)).trimEnd() + '. A <b>Jaw Crusher</b> breaks it small first, and then it washes as fast as dirt.';
+  if (u && (pace > 0.8 * most || hop > 0.25 * (d + t))) return (between ? 'Last season your crew brought in' : 'Your crew brings in') + ' <b>' + Math.round(pace) + '</b> yards a minute, and the ' + sl.tiers[n].n + ' washes ' + Math.round(most) + ' at most. A <b>' + u.n + '</b> comes first, before more machines.';
+  return dw > 0.5 * d ? (between ? 'Last season your digger waited' : 'Your digger waits') + share(dw / d) + 'for a truck. One more <b>Dump Truck</b> keeps it digging.' : tw > 0.6 * t ? (between ? 'Last season your trucks stood' : 'Your trucks stand') + share(tw / t) + 'under the digger. A bigger bucket, or one more digger, fills them faster.' : '';
+}
 function crewHud() {
   const L = VEHS.filter(v => v.on > 0 || stopped(v)), P = $('pCrew'); P.hidden = !L.length; if (!L.length) return; const q = PL.veh || PL, tag = v => { const same = VEHS.filter(o => o.name === v.name); return v.name + (same.length > 1 ? ' ' + (same.indexOf(v) + 1) : ''); };
   const run = L.filter(v => !stopped(v)), idle = (k, s) => { const a = run.filter(v => v.kind === k && v.on > 40); return a.length && a.reduce((n, v) => n + v.busy, 0) / a.length < 0.5 && a.some(v => v.say === s); };
   const spare = K => VEHS.some(v => K[v.kind] && !(v.on > 0) && !PLAYERS.some(p => p.veh === v));
-  const hint = run.some(v => v.busy < 0.6 && v.say === 'waiting for the hopper') ? 'The plant is full. A bigger one washes faster.' : run.some(v => DIGS[v.kind]) && S.tail >= 30 && S.pay < 0.5 * S.wash / S.tail ? 'This dirt pays half of what you had before. Show the digger a better cut: Q samples the ground.' : idle('ex', 'waiting for a truck') || idle('drag', 'waiting for a truck') ? 'The digger waits for a truck. ' + (spare({ truck: 1 }) ? 'One stands idle: hire it a driver.' : 'One more would keep it busy.') : idle('truck', 'waiting for a load') ? 'The trucks wait for dirt. ' + (spare(DIGS) ? 'A digger stands idle: hire it a driver.' : 'One more digger, or a bigger bucket, would fill them.') : '';
+  const hint = run.some(v => v.busy < 0.6 && v.say === 'waiting for the hopper') ? washing && washing < 0.5 * FEED[S.up.sluice] ? 'Rock holds up the feed rolls. A Jaw Crusher breaks it small first.' : 'The plant is full. A bigger one washes faster.' : run.some(v => DIGS[v.kind]) && S.tail >= 30 && S.pay < 0.5 * S.wash / S.tail ? 'This dirt pays half of what you had before. Show the digger a better cut: Q samples the ground.' : spare({ truck: 1 }) && (idle('ex', 'waiting for a truck') || idle('drag', 'waiting for a truck')) ? 'The digger waits for a truck. One stands idle: hire it a driver.' : spare(DIGS) && idle('truck', 'waiting for a load') ? 'The trucks wait for dirt. A digger stands idle: hire it a driver.' : heldNote(false);
   let h = '<span class="lbl">Crew</span><span class="lbl">' + (S.sandbox || !run.length ? '' : money(WAGE * run.length) + ' a minute') + '</span><span class="lbl">busy</span>';
   for (const v of L.sort((a, b) => stopped(b) - stopped(a)).slice(0, 8)) h += '<b>' + tag(v) + '</b>' + (stopped(v) ? '<span style="color:#e0604a">stopped · ' + wayTo(v.x - q.x, v.z - q.z) + '</span><span></span>' : '<span style="color:' + (v.say.startsWith('waiting') ? '#ffd23f' : 'var(--dim)') + '">' + v.say + '</span><span class="bar"><i style="width:' + Math.round(100 * v.busy) + '%;background:' + (v.busy < 0.5 ? '#ffd23f' : '#8fc45a') + '"></i></span>');
   if (L.length > 8) h += '<p>and ' + (L.length - 8) + ' more</p>'; if (hint) h += '<p>' + hint + '</p>'; if (P.innerHTML !== h) P.innerHTML = h;
@@ -2528,7 +2600,7 @@ function tick() {
   NET.all = 0; for (const p of PLAYERS) { turn(p); if (!PL.veh) tickMiner(); else if (edge.e) exitVeh(); else if (edge.r) recover(PL.veh); else if (edge.h) { PL.veh.kept = null; hireKey(PL.veh); } }
   liftWalls();
   for (const v of VEHS) {
-    if (v.hand) work(v); if (v.hand) { v.on += DT; v.busy += ((v.say.startsWith('waiting') ? 0 : 1) - v.busy) * DT / 25; } // busy: the share of its time it has worked of late
+    if (v.hand) work(v); if (v.hand) { v.on += DT; tally(v); v.busy += ((v.say.startsWith('waiting') ? 0 : 1) - v.busy) * DT / 25; } // busy: the share of its time it has worked of late
     const p = driverOf(v), driven = !!p; turn(p || ME); if (v.kept && driven && (inp.w || inp.s || inp.a || inp.d || inp.dig || inp.dump || inp.f || edge.g || edge.q)) v.kept = null; (v.float ? sail : drive)(v, driven ? inp.w - inp.s : 0, driven ? inp.d - inp.a : 0);
     KIND[v.kind].tick(v, driven); stir(v); if (v.crew && !v.hand) watch(v);
 
@@ -2589,7 +2661,7 @@ const TER_FS = ['#version 300 es', 'precision highp float;', 'in vec3 vP; in flo
   '    return c * (1. - 0.3 * (1. - smoothstep(0., 0.04, s.y))) * (0.95 + 0.1 * n3);',
   '  }',
   '  if (k == 1 && dw < vF) {', // frozen muck: moss on top, then silt with lenses of clear ice
-  '    if (d < 0.07) { c = mix(vec3(0.44, 0.50, 0.36), vec3(0.56, 0.58, 0.44), n1); return mix(c, vec3(0.66, 0.62, 0.50), 0.5 * smoothstep(0.55, 0.75, vn(p * 2.7 + 5.))) * (0.92 + 0.16 * n3); }',
+  '    if (d < 0.07) { c = mix(vec3(0.44, 0.50, 0.36), vec3(0.56, 0.58, 0.44), n1); c = mix(c, vec3(0.66, 0.62, 0.50), 0.5 * smoothstep(0.55, 0.75, vn(p * 2.7 + 5.))) * (0.92 + 0.16 * n3); return mix(mix(vec3(0.35, 0.45, 0.23), vec3(0.45, 0.52, 0.27), n1 * 0.65 + n2 * 0.35) * (0.86 + 0.28 * n3), c, smoothstep(0.08, 0.3, vF + (n1 - 0.5) * 0.25 + (n2 - 0.5) * 0.2)); }',
   '    return mix(mix(vec3(0.44, 0.52, 0.59), vec3(0.56, 0.64, 0.70), n2), vec3(0.80, 0.88, 0.93), smoothstep(0.62, 0.72, vn(vec3(p.x * 2.2, p.y * 20., p.z * 2.2))));',
   '  }',
   '  if (k == 2 && dw >= vF) {', // reef quartz: crystal faces, rusty seams, smoky patches
@@ -2854,6 +2926,10 @@ function drawOverlay(dpr) {
     if (sx > 0 && sy > 0 && sx < W && sy < H) text(p, String(Math.round(SV[n * 2 + 1] * 3.28)), flagCol(SV[n * 2]), SV[n * 2] > 60 ? 13 : 10, 0.85, 1);
   }
   if (PL.veh && ['ex', 'loader', 'drag'].includes(PL.veh.kind)) for (const t of VEHS) if (t.kind === 'truck' && Math.hypot(t.x - PL.veh.x, t.z - PL.veh.z) < 16) text([t.x, t.y + 3.5 * t.s, t.z], t.load.v >= t.cap - BV ? 'full' : (t.load.v / YDV).toFixed(0) + ' / ' + Math.round(t.cap / YDV) + ' yd', t.load.v >= t.cap - BV ? '#e0604a' : '#efe2c4', 13); // how full the trucks near a machine that loads them are
+  if (S.mode === 'play' && PL.veh && PL.veh.load.v > 0.2 * PL.veh.cap && ['ex', 'loader', 'drag', 'scraper', 'truck'].includes(PL.veh.kind)) { // what the dirt you carry pays, so that you can throw barren dirt aside
+    const v = PL.veh, w = v.load.g / v.load.v * YDV * REC.sluice, m = w * saleMult(), p = v.kind === 'ex' ? exFrame(v).tip : v.kind === 'drag' ? [v.px, v.py, v.pz] : [v.x, v.y + 2.4 * v.s, v.z];
+    text([p[0], p[1] + 1.1 * v.s, p[2]], m < BARREN ? 'barren' : perYd(w).replace(' a yard', '/yd'), m < BARREN ? '#a9a295' : flagCol(1.225 * m), 13); if (m < BARREN && DIGS[v.kind] && v.load.v > 0.8 * v.cap) tipOnce('barren', '<b>This bucket is barren.</b> The label at the bucket is what its dirt pays. Dump barren dirt beside the cut, and keep the truck for the pay.');
+  }
   for (const f of S.flags) text([f.x, groundAt(f.x, f.z) + 1.55, f.z], '$' + f.v.toFixed(f.v < 10 ? 1 : 0) + '/ft' + (f.d ? ' @' + Math.round(f.d * 3.28) + 'ft' : '') + (inQuartz(f) ? ' quartz' : ''), flagCol(f.v), 11);
   if (S.mode === 'play' && !PL.placing) { // the core of the flag at hand, or of the one under the cursor
     let q = null, d = 6; for (const f of S.flags) { const e = Math.min(PL.veh ? 9 : Math.hypot(f.x - PL.x, f.z - PL.z), inp.C ? 2 * Math.hypot(f.x - inp.C.x, f.z - inp.C.z) : 9); if (Array.isArray(f.c) && f.c.length && e < d) { d = e; q = f; } }
@@ -3597,7 +3673,8 @@ function selfTest() {
     const cut = () => loose(19.8, 22.2, 45.8, 48.2), heap = () => loose(15.8, 18.2, 50.8, 53.2), a = vol(), g = gold(), c0 = cut(), h0 = heap(); crewOn(v, [[v.x, v.z, 0, 0, 0], [21, 47, 0, 1, 0], [17, 52, 0, 2, 0]]); const on = !!v.hand; run(900); const c1 = cut(), h1 = heap(), d = pack().crew, told = () => { crewHud(); return $('pCrew').hidden ? '' : $('pCrew').textContent; }, busy = told(), paid = S.wages - w0, me = [PL.x, PL.y, PL.z]; enterVeh(v); run(10); exitVeh(); [PL.x, PL.y, PL.z] = me; const stayed = !!v.hand; quit(v); recallCrew(d); const again = !!v.hand && typeof v.say === 'string'; let n = 0; while (v.hand && n++ < 400) run(60);
     const kept = Math.abs(vol() - a) < 0.02 && Math.abs(gold() - g) < 0.05; ok(paid > 5 && stayed && !v.on && /digging|dumping/.test(busy) && /stopped/.test(told()) && on && again && c0 - c1 > 5 && h1 - h0 > 5 && kept && n < 400, 'a hired digger takes ' + (c0 - c1).toFixed(0) + ' yd out of the cut it was shown in 15 s and heaps ' + (h1 - h0).toFixed(0) + ' beside it, is paid for it, goes on when you climb in and out, remembers the job in a save, shows in the crew panel, and stops by itself after ' + n + ' s more');
     { // a truck out of reach: the driver says so and stops, and does not fill the ground beside it
-      S.fleet.push('truck'); applyUpgrades(); const t = VEHS.find(q => q.kind === 'truck'), go = (z, s) => { quit(v); empty(v.load); empty(t.load); park(t, 17, z, 0); crewOn(v, [[17, 47, 0, 0, 0], [13.6, 47, 0, 1, 0], [t.x, t.z, 0, 2, 1]]); let n = 0; while (v.hand && n++ < s) run(60); return n; }, n = go(39.4, 40), far = t.load.v / YDV, left = !v.hand; go(41.8, 15);
+      for (let ix = 40; ix <= 100; ix++) for (let iz = 164; iz <= 216; iz++) fgold[vi(ix, iz)] += 4; // pay, or the driver throws it aside
+        S.fleet.push('truck'); applyUpgrades(); const t = VEHS.find(q => q.kind === 'truck'), go = (z, s) => { quit(v); empty(v.load); empty(t.load); park(t, 17, z, 0); crewOn(v, [[17, 47, 0, 0, 0], [13.6, 47, 0, 1, 0], [t.x, t.z, 0, 2, 1]]); let n = 0; while (v.hand && n++ < s) run(60); return n; }, n = go(39.4, 40), far = t.load.v / YDV, left = !v.hand; go(41.8, 15);
       ok(left && far < 3 && v.hand && t.load.v / YDV > 10, 'a hired digger stops after ' + n + ' s when its dirt misses the truck, and puts ' + (t.load.v / YDV).toFixed(0) + ' yd in one that stands near in 15 s'); empty(t.load); quit(v); S.fleet.pop(); applyUpgrades(); }
     quit(v); crewHud(); empty(v.load); while (balls.length) killBall(0); S.wages = w0; all.forEach((q, k) => q.set(was[k])); for (let i = 0; i < NV; i++) setH(i); wetBox(); glAll = true; touch(40, 164); touch(100, 216); run(2); v0 = vol(); made = gold(); }
   { // the new iron: a wheel loader, belts, a monitor, a dredge and a trommel
@@ -3749,15 +3826,36 @@ function selfTest() {
     const near = LENS.slice(1).filter(l => l.d > 0.5 && l.d < 1.6 && Math.abs(l.z - creekZ(l.x)) > 3), shown = near.filter(l => { const x = l.x, z = l.z + 0.3 * l.rz * Math.sign(creekZ(l.x) - l.z); let n = 0; for (let a = -0.5; a <= 0.5; a += 0.25) for (let b = -0.5; b <= 0.5; b += 0.25) if (dens(nearI(x + a, z + b), 0.06) > 1.5) n++; return n > 12; }).length;
     const e = firstRig('ex'), t = firstRig('truck'), F = S.flags, said = [], hear = (re, f) => { if (f) f(); nextT = -9; const m = moveOn(); said.push(m && re.test(m.say) ? 1 : 0); }, by = (v, x, z) => { v.x = clamp(x, 3, LX - 3); v.z = clamp(z, 3, LZ - 3); };
     S.season = 2; S.step = 0; S.mode = 'play'; S.flags = []; PL.veh = e.crew = e.hand = t.crew = t.hand = null; e.on = t.on = 0; e.shown = t.shown = false; hear(/yellow specks/); const P = next || { x: 60, z: 40 };
-    hear(/Good ground/, () => { by(e, P.x + 12, P.z); S.flags.push({ x: P.x, z: P.z, v: 40, d: 0 }); }); if (next && next.lot) { S.land.push(next.lot); stake(); hear(/Good ground/); } hear(/Drive the excavator/, () => { by(e, P.x + 12, P.z); by(t, P.x + 24, P.z); PL.veh = e; }); hear(/Now bring the truck/, () => by(e, P.x + 3, P.z)); hear(/Park the truck/, () => { PL.veh = t; }); hear(/Back into/, () => by(t, P.x + 7, P.z));
+    hear(/Good ground/, () => { by(e, P.x + 12, P.z); S.flags.push({ x: P.x, z: P.z, v: 40, d: 0 }); }); if (next && next.lot) { S.land.push(next.lot); stake(); hear(/Good ground/); } hear(/Drive the excavator/, () => { by(e, P.x + 12, P.z); by(t, P.x + 24, P.z); PL.veh = e; }); hear(/Back off/, () => by(e, P.x + 1, P.z)); hear(/Now bring the truck/, () => by(e, P.x + 3, P.z)); hear(/Park the truck/, () => { PL.veh = t; }); hear(/Back into/, () => by(t, P.x + 7, P.z));
     hear(/Show the driver/, () => { PL.veh = e; }); hear(/Press H/, () => { e.shown = true; }); hear(/learn the new way/, () => { PL.veh = null; e.on = 1; }); hear(/Back up to the hopper/, () => { PL.veh = t; t.load.v = t.cap; }); PL.veh = null; t.on = 1; nextT = -9; const rest = moveOn();
     S.tail = 40; S.pay = 0; e.on = 100; hear(/digs past your sample/); PL.veh = null; e.on = t.on = 0; t.load.v = 0; S.flags = F;
     ok(near.length > 5 && shown > 0.7 * near.length && said.every(q => q) && !rest, 'specks show over ' + shown + ' of ' + near.length + ' shallow streaks, and the second season leads from them to a crew that digs there: ' + said.join('')); }
   { // a hired digger digs where the miner pointed, and fills any truck its arm reaches, not only one that stands where the first one stood
     const e = firstRig('ex'), t = firstRig('truck'), ox = t.x, oz = t.z, p = exFrame(e).tip, dig = inp.dig, C = inp.C; t.x = e.x > 60 ? e.x - 30 : e.x + 30; t.z = e.z; t.load.v = 0; t.moved = 0;
     e.crew = { way: [[e.x, e.z, e.yaw, 0, 0]], seen: 0 }; e.load.v = 0.01; inp.dig = 1; inp.C = { x: p[0] + 0.9, z: p[2] }; watchDig(e); const w = e.crew.way[1], aim = w ? Math.hypot(w[0] - inp.C.x, w[1] - inp.C.z) : 9; inp.dig = dig; inp.C = C;
-    e.hand = newPlayer(99); e.crew = { way: [[e.x, e.z, e.yaw, 0, 0], [e.x + 3, e.z, 0, 1, 0], [e.x, e.z + 5, 0, 2, 1]], m: 'dump', tm: 0, bad: new Set() }; e.load.v = 0.5 * e.cap; workDig(e); const far = e.say; t.x = e.x - 5; workDig(e); const by = e.say;
-    e.hand = e.crew = null; e.load.v = 0; t.x = ox; t.z = oz;
+    e.hand = newPlayer(99); e.crew = { way: [[e.x, e.z, e.yaw, 0, 0], [e.x + 3, e.z, 0, 1, 0], [e.x, e.z + 5, 0, 2, 1]], m: 'dump', tm: 0, bad: new Set() }; e.load.v = 0.5 * e.cap; e.load.g = 50 * e.cap; workDig(e); const far = e.say; t.x = e.x - 5; workDig(e); const by = e.say;
+    const q = S.step, sn = S.season, tl = S.tail, f0 = S.flags; S.step = 0; S.season = 2; S.tail = 0; S.flags = []; e.on = 1; t.on = 0; PL.veh = null; nextT = -9; const lone = moveOn(); S.step = q; S.season = sn; S.tail = tl; S.flags = f0; ok(lone && /no driver/.test(lone.say), 'the guide says so when a digger loads a truck that nobody drives');
+    const barren = paid => { e.hand = newPlayer(99); e.crew = { way: [[e.x, e.z, e.yaw, 0, 0], [e.x + 3, e.z, 0, 1, 0], [t.x, t.z, 0, 2, 1]], m: 'dump', tm: 0, bad: new Set(), paid, waste: paid ? 6 : 0 }; e.load.v = 0.5 * e.cap; e.load.g = 0; workDig(e); return e.crew && e.crew.cast; }, heap = barren(0), aside = e.say, more = barren(1);
+    ok(heap && aside === 'throwing barren dirt aside' && Math.hypot(heap.x - e.x - 3, heap.z - e.z) > 3.9 * e.s && Math.hypot(heap.x - t.x, heap.z - t.z) > t.hl && !more && !e.crew, 'a driver throws barren dirt aside, clear of the cut and the truck, and stops when the pay is gone'); e.on = 0;
+    { const w = []; for (let k = 0; k <= 40; k++) w.push([k / 4, 0, 0, 0, 0]); for (let k = 39; k > 12; k--) w.push([k / 4, 0.1, 0, 0, 0]); for (let k = 13; k <= 80; k++) w.push([k / 4, 0, 0, 0, 0]); w.push([20, 0, 0, 1, 2]); for (let k = 79; k > 20; k--) w.push([k / 4, 0, 0, 0, 0]); const o = straighten(w), len = q => q.reduce((s, p, k) => s + (k ? Math.hypot(p[0] - q[k - 1][0], p[1] - q[k - 1][1]) : 0), 0);
+      { const roll = x0 => { const w = [], x1 = x0 + t.hl + 0.5; for (let k = 24; k >= 0; k--) w.push([x1 + k / 4, SL.z, 0, k < 4 ? 1 : 0, 0]); crewOn(t, w); const n = t.crew.P.filter(p => p.act && p.t).length; quit(t); t.on = 0; return n; }, a = roll(SL.x), b = roll(SL.x + 20); ok(a === 1 && b === 0, 'a driver who saw you tip while the truck still rolled stands at the hopper until the bed is empty, and lays a strip of gravel along a road as you did'); }
+      ok(len(w) > 47 && len(o) < 36 && o[0] === w[0] && o.at(-1) === w.at(-1) && o.some(p => p[3] === 1) && o.length > 120, 'a truck driver leaves out the detours you made on the trip: ' + len(o).toFixed(0) + ' m in place of ' + len(w).toFixed(0)); }
+    { const h = S.held, up = S.up.sluice, y = S.tail, hear = (q, yd) => { S.held = q; S.tail = yd; return heldNote(true); }; S.up.sluice = 1; const said = [hear({ w: 300, d: 300, dw: 100, t: 300, tw: 200 }, 170), hear({ w: 300, d: 300, dw: 180, t: 300 }, 90), hear({ w: 300, d: 300, dw: 60, t: 300, tw: 240 }, 90), hear({ w: 20, d: 20, dw: 20 }, 1)]; S.held = {}; e.say = 'waiting for a truck'; for (let k = 0; k < 60; k++) tally(e); const one = S.held.dw; S.held = h; S.up.sluice = up; S.tail = y;
+      ok(/34<.*38 at most.*Wash Plant/.test(said[0]) && /60%.*for a truck.*Dump Truck/.test(said[1]) && /80%.*bigger bucket/.test(said[2]) && !said[3] && Math.abs(one - 1) < 0.01, 'in winter the catalog says what held the crew up: the plant, the trucks or the digger'); }
+    { const h = S.held, u = { ...S.up }, y = S.tail, hv = HOP.v, m = 5 / YDV / saleMult(), bad = (r, v) => { HOP.v = v * YDV; return poor({ v: 1, g: m, r, s: 0 }); }; S.up.sluice = 2; S.up.crush = 0; const p = [bad(0, 40), bad(1, 5), bad(1, 40)]; S.held = { w: 300, d: 300, t: 300, hop: 200, rock: 150 }; S.tail = 90; const say = heldNote(true); S.up.crush = 1; p.push(bad(1, 40)); const then = heldNote(true); S.held = h; Object.assign(S.up, u); S.tail = y; HOP.v = hv;
+      ok(p.join() === 'false,false,true,false' && /50%.*Jaw Crusher/.test(say) && !/Crusher/.test(then), 'rock that pays $5 a yard is worth hauling until the plant falls behind, and the catalog names the Jaw Crusher for it'); }
+    { const st = S.t, hv = HOP.v, lv = t.load.v, w = []; HOP.v = 0; for (let k = 0; k <= 40; k++) w.push([SL.x + 14 - k / 4, SL.z, 0, k > 38 ? 1 : 0, k > 38 ? 1 : 0]); t.load.v = 0.2 * t.cap; const says = [300, 8].map(s => { crewOn(t, w); Object.assign(t.crew, { k: 0, done: false }); S.t = s; work(t); return t.say; }); quit(t); t.on = 0; S.t = st; HOP.v = hv; t.load.v = lv;
+      const i = nearI(e.x + 3, e.z), n0 = kind.slice(), f0 = dF.slice(), l0 = fill.slice(); e.crew = { way: [[e.x, e.z, e.yaw, 0, 0], [e.x + 3, e.z, 0, 1, 0]], bad: new Set() }; const soft = spotFor(e); kind.fill(2); dF.fill(0); fill.fill(0); const hard = spotFor(e), why = e.crew.tough; kind.set(n0); dF.set(f0); fill.set(l0); e.crew = null;
+      ok(says[0] === 'waiting for a load' && says[1] !== 'waiting for a load' && soft && !hard && why === T_REEF, 'near freeze-up a truck leaves with what it has, and a digger does not try a reef its bucket cannot cut'); }
+    { const c = [0, 0, 0, 1, 80, 200, 150, 90], x = 70, z = creekZ(x) > 32 ? creekZ(x) - 20 : creekZ(x) + 20, u = S.up.pump, s = e.s, t0 = S.t, val = z => promise({ x, z, v: 150, c }, 1); S.t = 300; S.up.pump = 1; e.s = 1.3; const deep = val(z), bank = val(creekZ(x) + 5); e.s = 0.85; const small = val(z); S.up.pump = u; e.s = s; S.t = t0;
+      ok(deep > 1000 && !bank && small < 0.6 * deep, 'pay on the bedrock counts for a Mining Shovel, ' + money(deep) + ', less for a mini, ' + money(small) + ', and not at all where the pit would break into the creek'); }
+    { const P = { x: e.x + 3.2, z: e.z }, q = parkAt(e, t, P), d = Math.hypot(q[0] - e.x, q[2] - e.z); ok(d < 0.01 || d < BESIDE && Math.hypot(q[0] - P.x, q[2] - P.z) > t.hl + 1.9, 'the arrow for the truck points at a place in reach of the arm and clear of the sample: ' + d.toFixed(1) + ' m from the excavator'); }
+    { const C0 = inp.C, d0 = inp.dig, p = exFrame(e).tip, a = Math.atan2(p[2] - e.z, p[0] - e.x), learn = wcab => { e.crew = { way: [[e.x, e.z, e.yaw, 0, 0]], seen: 0 }; e.load.v = 0.01; e.wcab = wcab; e.wd = 0; inp.dig = 1; inp.C = { x: p[0] + 3 * Math.cos(a), z: p[2] + 3 * Math.sin(a) }; watchDig(e); return e.crew.way[1]; }, tx = t.x; t.x = e.x > 60 ? e.x - 30 : e.x + 30; const past = learn(0), swing = learn(2); inp.C = C0; inp.dig = d0; t.x = tx; e.crew = null; e.load.v = 0; e.wcab = 0;
+      ok(past && Math.hypot(past[0] - p[0], past[1] - p[2]) < 0.01 && !swing, 'pointed past the reach of the arm, a driver learns the place where the bucket bites, and nothing while it still swings'); }
+    { const h0 = hgt.slice(), w0 = wat.slice(), pu = PUMPS.splice(0), way = [[e.x, e.z, e.yaw, 0, 0], [e.x + 3.4, e.z, 0, 1, 0]], big = Object.assign({}, e, { s: 1.3 }); wat.fill(0); hgt.fill(e.y - 3); e.crew = { way, bad: new Set() }; big.crew = { way, bad: new Set() }; const small = spotFor(e), deep = spotFor(big); hgt.set(h0); wat.set(w0);
+      const dry = drain(e); PUMPS.push(newPump()); const wet = drain(e), p = PUMPS[0], far = Math.hypot(p.x - e.x - 3.4, p.z - e.z), out = Math.hypot(p.x + PUMP_HOSE * Math.cos(p.yaw) - e.x - 3.4, p.z + PUMP_HOSE * Math.sin(p.yaw) - e.z); PUMPS.length = 0; PUMPS.push(...pu); e.crew = null;
+      ok(!small && deep && !dry && wet && p.on && p.crew && far < 2.5 && out > 12, 'the driver of a Mining Shovel digs on 3 m down, where the mini stops, and a driver sets an idle pump down at a cut that floods, with the hose ' + out.toFixed(0) + ' m off'); }
+    e.hand = e.crew = null; e.load.v = e.load.g = 0; t.x = ox; t.z = oz;
     const s0 = S.step, trip = x => { t.crew = { way: [[x, SL.z, 0, 0, 0], [x, SL.z, 0, 1, 1]] }; t.on = 0; t.hand = null; S.step = 0; guide(); const r = [t.shown, !!t.crew].join(); t.crew = null; t.shown = false; return r; }, home = trip(SL.x + 4), astray = trip(SL.x + 20); S.step = s0;
     ok(home === 'true,true' && astray === 'false,false', 'a truck driver has seen the trip once the load went in the hopper, and starts to watch again when it was tipped out on the way: ' + home + ' and ' + astray);
     ok(aim < 0.01 && far === 'waiting for a truck' && by === 'dumping', 'a driver digs where you point (off by ' + aim.toFixed(2) + ' m), and fills a truck on either side: ' + far + ', then ' + by); }
