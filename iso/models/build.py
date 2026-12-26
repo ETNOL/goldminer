@@ -71,7 +71,7 @@ class Part:
 #   boom         the foot pin; the boom runs 3.4 along +X to the elbow pin
 #   stick        the elbow pin; the stick runs 2.6 along +X to the wrist pin
 #   bucket       the wrist pin; the cutting edge is 0.7 below it. The game stretches the bucket along Y to its width.
-#   breaker      the wrist pin; the chisel point is 0.7 below it
+#   breaker      the wrist pin. chisel: the same pin, its point 1.2 below it; the game slides it up and down in the breaker
 def excavator():
     # --- base: two tracks, the frame between them and the slew ring
     p = Part('base')
@@ -121,13 +121,20 @@ def excavator():
     for i in range(5): p.box((-0.47, -0.48 + i * 0.24, -0.355), (0.09, 0.045, 0.03), 'dark', 0.012, pitch=math.radians(58))  # teeth
     p.done()
 
-    # --- breaker: a hydraulic hammer on the wrist pin, chisel point 0.7 below it
+    # --- breaker: a hydraulic hammer on the wrist pin, between two side plates, and the chisel that it drives
     p = Part('breaker', (6.7, 0, 0.3))
-    p.box((0, 0, -0.02), (0.13, 0.15, 0.09), 'yellow2', 0.03)
-    p.box((0, 0, -0.3), (0.13, 0.13, 0.22), 'dark', 0.04)
-    p.cyl((0, 0, -0.57), 0.06, 0.12, 'steel', 'Z', seg=10)
-    p.cyl((0, 0, -0.665), 0.06, 0.07, 'steel', 'Z', r2=0.012, seg=10)
-    p.cyl((0, 0, 0), 0.07, 0.36, 'dark')
+    p.box((0, 0, -0.03), (0.16, 0.19, 0.09), 'yellow2', 0.03)
+    p.box((0, 0, -0.42), (0.11, 0.12, 0.33), 'dark', 0.03)
+    for y in (-0.15, 0.15):
+        p.prism([(-0.17, -0.1), (0.17, -0.1), (0.17, -0.62), (0.1, -0.74), (-0.1, -0.74), (-0.17, -0.62)], y - 0.025, y + 0.025, 'yellow')
+        for z in (-0.2, -0.58):
+            for x in (-0.1, 0.1): p.cyl((x, y * 1.2, z), 0.03, 0.04, 'dark', seg=6)
+    p.cyl((0, 0, -0.76), 0.1, 0.08, 'steel', 'Z', seg=12)
+    p.cyl((0, 0, 0), 0.07, 0.46, 'dark')
+    p.done()
+    p = Part('chisel', (6.7, 0, 0.3))
+    p.cyl((0, 0, -0.85), 0.062, 0.5, 'steel', 'Z', seg=10)
+    p.cyl((0, 0, -1.15), 0.014, 0.1, 'steel', 'Z', r2=0.062, seg=10)
     p.done()
 
 # ---------- dozer. Pivots:
@@ -390,7 +397,7 @@ def scraper():
     side = [(-0.35, -0.12), (1.75, -0.12), (2.05, 0.1), (2.05, 0.95), (1.3, 1.08), (-0.35, 1.08)]
     for y in (-1.02, 1.02): p.prism(side, y - 0.04, y + 0.04, 'yellow')
     for x in (0.1, 0.75, 1.4):
-        for y in (-1.07, 1.07): p.box((x, y, 0.5), (0.05, 0.03, 0.55), 'yellow2', 0.01)
+        for y in (-1.07, 1.07): p.box((x, y, 0.9 if x < 0.5 else 0.5), (0.05, 0.03, 0.15 if x < 0.5 else 0.55), 'yellow2', 0.01)  # ribs. The one at the wheel ends on the fender
     p.box((0.75, 0, -0.1), (1.1, 1.0, 0.04), 'steel', 0); p.box((-0.33, 0, 0.5), (0.05, 1.0, 0.56), 'yellow2', 0.02)                # floor, and the plate that pushes the load out
     p.box((1.84, 0, -0.2), (0.14, 1.04, 0.03), 'steel', 0, 0.35)                                                                # the cutting edge
     for i in range(6): p.box((1.94, -0.88 + i * 0.352, -0.25), (0.07, 0.04, 0.025), 'dark', 0, 0.35)
