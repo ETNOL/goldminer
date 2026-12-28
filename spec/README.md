@@ -19,6 +19,7 @@ The specs describe the 2D game. The isometric build in `iso/` follows them, exce
 | 09-progression.md | The intended arc of a run and what each purchase unlocks |
 | 10-interface-and-feedback.md | Controls, HUD, coaching, screens, saving, camera, sound, look |
 | 11-design-rules.md | The standing rules new features must obey |
+| 12-iso-the-year.md | The year of the isometric build: the clock, winter, pay days, debt, saving |
 
 ## Units and terms
 
