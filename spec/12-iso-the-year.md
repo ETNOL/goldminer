@@ -11,7 +11,7 @@ A season of six and a half minutes made players scramble for the lease. They had
 | Part of the year | Length | What is different |
 |---|---|---|
 | Spring, summer, fall | 15 minutes | The creek runs and the sluice washes. Ground water fills deep holes. |
-| Winter | 5 minutes | The sluice, the hopper and a dredge are frozen, so no gold comes in from the plant. Holes stay dry. No storms. |
+| Winter | 5 minutes | The sluice, the hopper and a dredge are frozen, so no gold comes in from the plant. Holes stay dry, and standing water is solid ice. No storms. |
 
 - No screen stands between the years. Freeze-up and breakup are a horn and a message.
 - The help page (Esc) can skip to freeze-up, or sleep until spring. Nobody works meanwhile, and each pay day on the way is held.
@@ -22,6 +22,7 @@ A season of six and a half minutes made players scramble for the lease. They had
 Winter asks for a different plan.
 
 - **Dig deep.** No water seeps into a hole. This is the best time for bedrock pay without a pump.
+- **Break the ice.** The creek, the ponds and a flooded cut freeze to the bed. Nothing under the ice can be reached until the ice is out. It is as tough as fractured bedrock: no hand tool takes it, and a bigger bucket, a rock breaker or powder is faster. Broken ice falls to pieces and leaves nothing. A driver breaks ice up to 0.3 m thick and stops at thicker ice. A cut that is pumped dry in the fall stays open.
 - **Pile up pay dirt.** At freeze-up the hired trucks go over to a winter pile about 7 m from the hopper, on the bank where the digger works. At breakup they go back to the hopper.
 - **Wash the pile in spring.** The miner climbs into an excavator and presses H. A driver takes it to the pile and loads the hopper. Where the arm does not reach both, the digger fills the truck instead. If the pile lies across the creek, the hint line says so.
 - **Shape the ground.** Roads, dams, ditches and county jobs go on as in summer.
@@ -30,6 +31,8 @@ Winter asks for a different plan.
 ## The creek
 
 A hired digger keeps a cut in the creek, or within 3.5 m of its middle, no deeper than one metre. A deeper hole there swallows the creek, and the sluice runs dry. Beside the creek the limit grows with the distance. The driver then says why the cut is done. A miner at the controls may still dig deeper.
+
+Water moves no dirt. The creek and a storm used to carry off loose dirt with its gold. A player found that more distracting than fun, so it is gone. A storm still floods low cuts and leaves fresh gold at the edge of the creek. Each spring the high water clears barren tailings from the bed below the sluice.
 
 Hired machines drive round the creek when the dry way is short. When it is far longer, they wade.
 
