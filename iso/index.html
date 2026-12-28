@@ -27,8 +27,10 @@ h1,h2,h3,.slab{font-family:Rockwell,"Rockwell Nova","Roboto Slab","Courier New",
 #pSeason .bar{background:linear-gradient(90deg,#86a552 45%,#d59b34 66%,#d59b34 76%,#e6eef6 84%)}
 #pSeason.win .bar{background:linear-gradient(90deg,#e6eef6 78%,#86a552)}
 #pSeason #bTime{background:rgba(24,18,12,.82);border-right:2px solid var(--ink)}
-#pGold{min-width:300px!important}
-#toasts{position:absolute;top:132px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center}
+#top #pGold{flex-direction:row;gap:10px;min-width:372px}#pGold>div:last-child{flex:1;display:flex;flex-direction:column;gap:3px}
+#jar{width:70px;text-align:center;font-size:12px;font-weight:700;line-height:1;color:var(--gold);white-space:nowrap}#jar svg{display:block;width:62px;height:91px;margin:-1px auto 5px;overflow:visible}#jarG{transition:transform .5s}#jar.brim svg{animation:brim .55s 2}
+@keyframes brim{30%{transform:rotate(-5deg) scale(1.08)}65%{transform:rotate(5deg) scale(1.08)}}
+#toasts{position:absolute;top:150px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center}
 .toast{background:#241d16;border:1px solid var(--gold);color:var(--ink);padding:7px 14px;border-radius:20px;box-shadow:3px 3px 0 rgba(20,14,8,.4);animation:pop .25s ease-out;max-width:70vw;text-align:center;text-wrap:balance}
 @keyframes pop{from{transform:translateY(-8px);opacity:0}}
 #bl{position:absolute;left:10px;bottom:10px;min-width:210px;display:flex;flex-direction:column;gap:4px}
@@ -152,12 +154,24 @@ table.ledger tr.tot td{border-top:2px solid #2b2115;border-bottom:0;font-size:18
     <div class="panel" id="pCrew" hidden></div>
     </div>
     <div class="panel" id="pGold">
+      <div id="jar"><svg viewBox="0 0 60 88"><defs>
+        <clipPath id="jarIn"><path d="M19 16v4c0 3-12 5-12 14v42c0 5 3 8 8 8h30c5 0 8-3 8-8V34c0-9-12-11-12-14v-4z"/></clipPath>
+        <linearGradient id="lode"><stop stop-color="#b5760f"/><stop offset=".35" stop-color="#f4c430"/><stop offset=".55" stop-color="#ffd95a"/><stop offset="1" stop-color="#b5760f"/></linearGradient>
+        <pattern id="dust" width="25" height="21" patternUnits="userSpaceOnUse"><g fill="none" stroke-linecap="round" stroke-width="1.7"><path stroke="#fff3b0" d="M1.0 18.5h0M7.7 5.0h0M17.8 11.1h0M8.6 15.3h0M19.8 5.6h0M17.1 2.0h0M22.2 16.3h0M3.8 10.7h0M9.6 7.4h0M4.5 6.7h0M22.6 11.6h0M17.8 17.7h0M13.9 10.7h0"/><path stroke="#8f5a08" d="M10.7 4.7h0M21.9 2.0h0M8.6 11.1h0M15.1 5.4h0M12.6 14.1h0M22.6 8.5h0M3.6 16.6h0M4.5 2.5h0M23.9 5.2h0M1.2 5.7h0M9.6 18.0h0M5.3 19.4h0M17.1 14.6h0"/><path stroke="#cf8f16" stroke-width="2.2" d="M12.5 1.6h0M4.0 14.1h0M23.8 19.1h0M6.4 8.7h0M17.9 7.4h0M14.9 19.0h0M19.6 19.5h0M1.1 1.1h0M11.1 10.3h0M9.2 2.5h0M14.5 15.8h0M6.2 12.0h0M19.5 3.0h0M19.9 9.1h0"/></g></pattern></defs>
+        <path d="M19 16v4c0 3-12 5-12 14v42c0 5 3 8 8 8h30c5 0 8-3 8-8V34c0-9-12-11-12-14v-4z" fill="#cfe6e6" opacity=".14"/>
+        <g clip-path="url(#jarIn)"><g id="jarG" style="transform:translateY(92px)"><path d="M0 3Q15-2 29 1T60 2v90H0z" fill="url(#lode)"/><path d="M0 3Q15-2 29 1T60 2v90H0z" fill="url(#dust)"/></g></g>
+        <text x="30" y="60" text-anchor="middle" font-family="Rockwell,Roboto Slab,serif" font-weight="700" font-size="12" letter-spacing="1" fill="#e8f6f4" opacity=".38">PINT</text>
+        <path d="M13 35v11" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".4"/>
+        <path d="M19 16v4c0 3-12 5-12 14v42c0 5 3 8 8 8h30c5 0 8-3 8-8V34c0-9-12-11-12-14v-4z" fill="none" stroke="#cfe3e2" stroke-width="1.8"/>
+        <path d="M17 3h26v4H17zM15 7h30v10H15z" fill="#a9a497" stroke="#120d08" stroke-width="1.2" stroke-linejoin="round"/><path d="M16 10.5l28-1M16 14l28-1" stroke="#6f6a5e" stroke-width="1.2"/><path d="M20 4v12" stroke="#e8e4d8" stroke-width="2" opacity=".6"/>
+      </svg><span id="hJars"></span></div><div>
       <div class="row"><span class="lbl">Gold in the poke</span><span id="hPrice"></span></div>
       <div class="row"><span class="big" id="hGold" style="color:var(--gold)">0.000 oz</span><span id="hGoldUsd">$0</span></div>
       <div class="bar"><i id="bLease"></i></div>
       <div class="row"><span class="lbl" id="hLease">Pay day in 5:00</span></div>
+      <div class="row"><span class="lbl">Earth moved</span><span id="hEarth"></span></div>
       <div class="row"><span class="lbl">Your dirt pays</span><span id="hPay"></span></div>
-    </div>
+    </div></div>
     <div id="right">
     <div class="panel" id="pCash">
       <div class="row"><span class="lbl">Cash</span><span class="big" id="hCash">$0</span></div>
